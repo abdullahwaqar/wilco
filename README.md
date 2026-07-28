@@ -2,6 +2,13 @@
 
 WILCO is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, and shows you a readable flight briefing, all in one place.
 
+<p align="center">
+  <img src="docs/images/s01.png" alt="WILCO Flightplans tab" width="420">
+  <img src="docs/images/s02.png" alt="WILCO OFP Briefing tab" width="420">
+</p>
+
+Just unzip it and run it, no setup or install wizard involved.
+
 ## Why this exists
 
 Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft wants, check if your nav data is still current, and skim the OFP for fuel and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places. WILCO just does those steps from one window instead of three.
