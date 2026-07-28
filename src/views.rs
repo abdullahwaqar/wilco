@@ -1,0 +1,1451 @@
+use iced::alignment::Vertical;
+use iced::widget::{
+    button, checkbox, column, container, progress_bar, row, scrollable, text, text_input, tooltip,
+    Column, Space,
+};
+use iced::{Background, Border, Color, Element, Length, Theme};
+
+use crate::airac::AIRAC_TARGETS;
+use crate::app::{
+    LogLine, Message, NoticeKind, Page, Prompt, Tab, TargetScan, Wilco, AIRAC_LOG_ID, APP_VERSION,
+    LOG_ID,
+};
+use crate::formats::FORMATS;
+use crate::icons::{self, Icon};
+use crate::style;
+
+const CHIPS_PER_ROW: usize = 5;
+
+pub fn root(app: &Wilco) -> Element<'_, Message> {
+    row![rail(app), workspace(app)].height(Length::Fill).into()
+}
+
+// ---- left rail -----------------------------------------------------------
+
+fn rail(app: &Wilco) -> Element<'_, Message> {
+    let wordmark = column![
+        text("W I L C O").size(20).color(style::TEXT),
+        text("simbrief . navigraph").size(10).color(style::FAINT),
+    ]
+    .spacing(4);
+
+    let nav = column![
+        nav_entry("Flightplans", app.tab == Tab::Flightplans, Tab::Flightplans),
+        nav_entry("OFP Briefing", app.tab == Tab::Ofp, Tab::Ofp),
+        nav_entry("AIRAC", app.tab == Tab::Airac, Tab::Airac),
+    ]
+    .spacing(4);
+
+    let status = row![
+        lamp(app.link.colour()),
+        text(app.link.label())
+            .size(11)
+            .font(style::MONO)
+            .color(app.link.colour()),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    let footer = column![
+        status,
+        hairline(),
+        row![
+            button(text("Help").size(12))
+                .style(style::ghost)
+                .padding(style::pad(4.0, 6.0))
+                .on_press(Message::Page(Page::Help)),
+            button(text("License").size(12))
+                .style(style::ghost)
+                .padding(style::pad(4.0, 6.0))
+                .on_press(Message::Page(Page::License)),
+        ]
+        .spacing(2),
+        text(format!("v{APP_VERSION}")).size(10).color(style::FAINT),
+    ]
+    .spacing(10);
+
+    container(
+        column![
+            wordmark,
+            Space::new(Length::Fixed(0.0), Length::Fixed(20.0)),
+            nav,
+            Space::new(Length::Fill, Length::Fill),
+            footer
+        ]
+        .spacing(6),
+    )
+    .style(style::rail)
+    .width(Length::Fixed(206.0))
+    .height(Length::Fill)
+    .padding(18)
+    .into()
+}
+
+fn nav_entry(label: &'static str, selected: bool, tab: Tab) -> Element<'static, Message> {
+    let marker =
+        container(Space::new(Length::Fixed(3.0), Length::Fixed(15.0))).style(move |_t: &Theme| {
+            container::Style {
+                background: Some(Background::Color(if selected {
+                    style::MAGENTA
+                } else {
+                    Color::TRANSPARENT
+                })),
+                ..container::Style::default()
+            }
+        });
+
+    button(
+        row![marker, text(label).size(14)]
+            .spacing(10)
+            .align_y(Vertical::Center),
+    )
+    .style(style::nav(selected))
+    .width(Length::Fill)
+    .padding(style::pad(8.0, 10.0))
+    .on_press(Message::Tab(tab))
+    .into()
+}
+
+// ---- workspace shell -----------------------------------------------------
+
+fn workspace(app: &Wilco) -> Element<'_, Message> {
+    let body: Element<'_, Message> = match app.page {
+        Page::Main => match app.tab {
+            Tab::Flightplans => flightplans(app),
+            Tab::Airac => airac_tab(app),
+            Tab::Ofp => ofp_tab(app),
+        },
+        Page::Directories => directories_page(app),
+        Page::Help => help_page(),
+        Page::License => license_page(),
+    };
+
+    let mut shell = Column::new().spacing(12).padding(18).width(Length::Fill);
+    if let Some((kind, message)) = &app.notice {
+        shell = shell.push(notice_strip(*kind, message));
+    }
+    if let Some(prompt) = &app.prompt {
+        shell = shell.push(prompt_strip(prompt));
+    }
+    if app.page == Page::Main && app.tab != Tab::Ofp {
+        shell = shell.push(flight_strip(app));
+    }
+    shell = shell.push(body);
+
+    container(shell).height(Length::Fill).into()
+}
+
+fn notice_strip<'a>(kind: NoticeKind, message: &'a str) -> Element<'a, Message> {
+    container(
+        row![
+            text(message).size(13).width(Length::Fill),
+            button(text("Dismiss").size(12))
+                .style(style::ghost)
+                .padding(style::pad(2.0, 6.0))
+                .on_press(Message::ClearNotice),
+        ]
+        .spacing(10)
+        .align_y(Vertical::Center),
+    )
+    .style(style::notice(kind.colour()))
+    .padding(style::pad(8.0, 12.0))
+    .width(Length::Fill)
+    .into()
+}
+
+/// Stands in for the Python `askyesno` dialogs: a background poll can surface
+/// this without stealing focus mid-approach.
+fn prompt_strip(prompt: &Prompt) -> Element<'static, Message> {
+    let (message, accept) = match prompt {
+        Prompt::NewPlan => (
+            "SimBrief has a newer flightplan than the one on disk.".to_string(),
+            "Download it",
+        ),
+        Prompt::ConfirmCleanup { days } => (
+            format!("Delete every file older than {days} day(s) in all target directories?"),
+            "Delete them",
+        ),
+    };
+
+    container(
+        row![
+            text(message).size(13).width(Length::Fill),
+            button(text(accept).size(12))
+                .style(style::primary)
+                .padding(style::pad(4.0, 10.0))
+                .on_press(Message::AcceptPrompt),
+            button(text("Not now").size(12))
+                .style(style::ghost)
+                .padding(style::pad(4.0, 8.0))
+                .on_press(Message::DismissPrompt),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center),
+    )
+    .style(style::notice(style::MAGENTA))
+    .padding(style::pad(8.0, 12.0))
+    .width(Length::Fill)
+    .into()
+}
+
+/// The signature element: an OFP header strip, read left to right the way a
+/// paper briefing is.
+fn flight_strip(app: &Wilco) -> Element<'_, Message> {
+    let Some(card) = &app.flight else {
+        return container(
+            text("No flightplan loaded. Enter your SimBrief ID and fetch.")
+                .size(13)
+                .color(style::MUTED),
+        )
+        .style(style::strip)
+        .padding(16)
+        .width(Length::Fill)
+        .into();
+    };
+
+    let route = row![
+        text(&card.origin)
+            .size(26)
+            .font(style::MONO)
+            .color(style::TEXT),
+        icons::view::<Message>(Icon::Route, style::FAINT, 15.0),
+        text(&card.destination)
+            .size(26)
+            .font(style::MONO)
+            .color(style::TEXT),
+    ]
+    .spacing(12)
+    .align_y(Vertical::Center);
+
+    let names = format!(
+        "{} → {}",
+        blank_to_dash(&card.origin_name),
+        blank_to_dash(&card.destination_name)
+    );
+
+    let (badge_text, badge_colour) = if card.is_new {
+        ("NEW ROUTE", style::MAGENTA)
+    } else if card.stale {
+        ("LAST KNOWN", style::MUTED)
+    } else {
+        ("UNCHANGED", style::GREEN)
+    };
+
+    container(
+        row![
+            column![
+                row![
+                    icons::view::<Message>(Icon::Callsign, style::FAINT, 15.0),
+                    eyebrow("callsign"),
+                ]
+                .spacing(6)
+                .align_y(Vertical::Center),
+                text(format!("{} {}", card.airline, card.number))
+                    .size(15)
+                    .font(style::MONO)
+                    .color(style::CYAN),
+            ]
+            .spacing(6)
+            .width(Length::Fixed(190.0)),
+            vline(),
+            column![
+                row![
+                    icons::view::<Message>(Icon::Route, style::FAINT, 15.0),
+                    eyebrow("route"),
+                ]
+                .spacing(6)
+                .align_y(Vertical::Center),
+                route,
+                text(names).size(11).color(style::MUTED)
+            ]
+            .spacing(6)
+            .width(Length::Fill),
+            vline(),
+            column![
+                row![
+                    icons::view::<Message>(Icon::Aircraft, style::FAINT, 15.0),
+                    eyebrow("type"),
+                ]
+                .spacing(6)
+                .align_y(Vertical::Center),
+                text(&card.aircraft)
+                    .size(15)
+                    .font(style::MONO)
+                    .color(style::CYAN),
+            ]
+            .spacing(6)
+            .width(Length::Fixed(90.0)),
+            badge(badge_text.to_string(), badge_colour),
+        ]
+        .spacing(16)
+        .align_y(Vertical::Center),
+    )
+    .style(if card.is_new {
+        style::strip_new
+    } else {
+        style::strip
+    })
+    .padding(16)
+    .width(Length::Fill)
+    .into()
+}
+
+// ---- flightplans tab -----------------------------------------------------
+
+fn flightplans(app: &Wilco) -> Element<'_, Message> {
+    let id_field = column![
+        row![
+            icons::view::<Message>(Icon::Pilot, style::FAINT, 15.0),
+            eyebrow("simbrief id"),
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center),
+        with_tip(
+            text_input("numeric user id", &app.username)
+                .on_input(Message::Username)
+                .padding(style::pad(8.0, 10.0))
+                .size(14)
+                .width(Length::Fixed(180.0))
+                .style(style::input)
+                .into(),
+            "The numeric SimBrief user ID from your account, not your display name. \
+             It is the value after userid= in the SimBrief URL.",
+        ),
+    ]
+    .spacing(6);
+
+    let fetch = button(btn_label(
+        Icon::Download,
+        "Fetch and download",
+        style::CYAN,
+        14,
+    ))
+    .style(style::primary)
+    .padding(style::pad(10.0, 16.0))
+    .on_press_maybe((!app.busy).then_some(Message::Download));
+
+    let auto = with_tip(
+        row![
+            icons::view::<Message>(Icon::Refresh, style::MUTED, 19.0),
+            checkbox("Auto-update", app.auto_update)
+                .on_toggle(Message::ToggleAutoUpdate)
+                .size(16)
+                .text_size(13)
+                .style(style::toggle),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center)
+        .into(),
+        "Ask SimBrief for a newer plan every 30 seconds and offer to download it.",
+    );
+
+    let head = row![
+        id_field,
+        column![Space::new(Length::Fixed(0.0), Length::Fixed(16.0)), fetch],
+        Space::new(Length::Fill, Length::Fixed(0.0)),
+        column![
+            Space::new(Length::Fixed(0.0), Length::Fixed(16.0)),
+            row![auto, lamp(app.link.colour())]
+                .spacing(10)
+                .align_y(Vertical::Center)
+        ],
+    ]
+    .spacing(14)
+    .align_y(Vertical::Bottom);
+
+    let mut chips = Column::new().spacing(8);
+    let mut current = row![].spacing(8);
+    for (index, spec) in FORMATS.iter().enumerate() {
+        let selected = app.formats_on.get(spec.key).copied().unwrap_or(false);
+        let chip_icon = if spec.key == "PDF" {
+            Icon::Document
+        } else {
+            Icon::Route
+        };
+        let icon_colour = if selected { Color::WHITE } else { style::MUTED };
+        let chip = with_tip(
+            button(
+                row![
+                    icons::view::<Message>(chip_icon, icon_colour, 18.0),
+                    text(spec.key).size(13),
+                ]
+                .spacing(7)
+                .align_y(Vertical::Center),
+            )
+            .style(style::chip(selected))
+            .padding(style::pad(7.0, 12.0))
+            .width(Length::Fixed(96.0))
+            .on_press(Message::ToggleFormat(spec.key.to_string()))
+            .into(),
+            spec.tip,
+        );
+        current = current.push(chip);
+        if (index + 1) % CHIPS_PER_ROW == 0 {
+            chips = chips.push(current);
+            current = row![].spacing(8);
+        }
+    }
+    chips = chips.push(current);
+
+    let formats_panel = panel(
+        "file formats",
+        column![
+            chips,
+            text(format!(
+                "{} selected · each format writes to its own target directory",
+                app.selected_formats().len()
+            ))
+            .size(11)
+            .color(style::FAINT),
+        ]
+        .spacing(10)
+        .into(),
+    );
+
+    let tools = row![
+        button(btn_label(
+            Icon::Folder,
+            "Target directories",
+            style::MUTED,
+            13
+        ))
+        .style(style::secondary)
+        .padding(style::pad(8.0, 12.0))
+        .on_press(Message::Page(Page::Directories)),
+        button(btn_label(Icon::Disk, "Save settings", style::MUTED, 13))
+            .style(style::secondary)
+            .padding(style::pad(8.0, 12.0))
+            .on_press(Message::Save),
+        Space::new(Length::Fill, Length::Fixed(0.0)),
+        text("Purge files older than").size(12).color(style::MUTED),
+        text_input("7", &app.cleanup_days)
+            .on_input(Message::CleanupDays)
+            .padding(style::pad(6.0, 8.0))
+            .size(13)
+            .width(Length::Fixed(56.0))
+            .style(style::input),
+        text("days").size(12).color(style::MUTED),
+        button(btn_label(Icon::Trash, "Purge", style::RED, 13))
+            .style(style::danger)
+            .padding(style::pad(8.0, 12.0))
+            .on_press_maybe((!app.busy).then_some(Message::RequestCleanup)),
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center);
+
+    let progress = column![
+        progress_bar(0.0..=100.0, app.progress)
+            .height(Length::Fixed(6.0))
+            .style(style::bar),
+        text(if app.busy {
+            format!("Working · {:.0}%", app.progress)
+        } else {
+            "Idle".to_string()
+        })
+        .size(11)
+        .color(style::FAINT),
+    ]
+    .spacing(6);
+
+    column![
+        head,
+        formats_panel,
+        tools,
+        progress,
+        console(&app.log_lines, LOG_ID, "activity"),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+// ---- airac tab -----------------------------------------------------------
+
+fn airac_tab(app: &Wilco) -> Element<'_, Message> {
+    let installed = &app.airac_installed;
+    let state = app.state_of(installed);
+
+    let installed_card = container(
+        column![
+            eyebrow("installed cycle · x-plane custom data"),
+            row![
+                text(cycle_text(installed))
+                    .size(34)
+                    .font(style::MONO)
+                    .color(state.colour()),
+                column![
+                    text(state.label()).size(12).color(state.colour()),
+                    text(revision_text(installed)).size(11).color(style::MUTED),
+                ]
+                .spacing(4),
+            ]
+            .spacing(14)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(8),
+    )
+    .style(style::strip)
+    .padding(16)
+    .width(Length::Fill);
+
+    let reference_card = container(
+        column![
+            eyebrow("reference cycle"),
+            row![
+                text_input("2508", &app.reference_cycle)
+                    .on_input(Message::ReferenceCycle)
+                    .padding(style::pad(8.0, 10.0))
+                    .size(20)
+                    .width(Length::Fixed(96.0))
+                    .style(style::input),
+                text("rev").size(11).color(style::MUTED),
+                text_input("0", &app.reference_revision)
+                    .on_input(Message::ReferenceRevision)
+                    .padding(style::pad(8.0, 10.0))
+                    .size(20)
+                    .width(Length::Fixed(64.0))
+                    .style(style::input),
+            ]
+            .spacing(10)
+            .align_y(Vertical::Center),
+            text("Everything below is compared against this.")
+                .size(11)
+                .color(style::FAINT),
+        ]
+        .spacing(8),
+    )
+    .style(style::strip)
+    .padding(16)
+    .width(Length::Fixed(300.0));
+
+    let source = row![
+        column![
+            eyebrow("source folder with navigraph zips"),
+            text_input(
+                "folder holding xplane12_native_2508.zip and friends",
+                &app.airac_source
+            )
+            .on_input(Message::AiracSource)
+            .padding(style::pad(8.0, 10.0))
+            .size(13)
+            .style(style::input),
+        ]
+        .spacing(6)
+        .width(Length::Fill),
+        column![
+            Space::new(Length::Fixed(0.0), Length::Fixed(16.0)),
+            button(btn_label(Icon::Folder, "Browse", style::MUTED, 13))
+                .style(style::secondary)
+                .padding(style::pad(8.0, 12.0))
+                .on_press(Message::PickAiracSource),
+        ],
+    ]
+    .spacing(10)
+    .align_y(Vertical::Bottom);
+
+    let actions = row![
+        button(btn_label(
+            Icon::Download,
+            "Install all enabled",
+            style::CYAN,
+            13
+        ))
+        .style(style::primary)
+        .padding(style::pad(8.0, 14.0))
+        .on_press_maybe((!app.busy).then_some(Message::InstallAllAirac)),
+        button(btn_label(
+            Icon::Refresh,
+            "Re-read installed",
+            style::MUTED,
+            13
+        ))
+        .style(style::secondary)
+        .padding(style::pad(8.0, 12.0))
+        .on_press(Message::RescanAirac),
+        button(btn_label(
+            Icon::Compass,
+            "Check for updates",
+            style::MUTED,
+            13
+        ))
+        .style(style::secondary)
+        .padding(style::pad(8.0, 12.0))
+        .on_press(Message::CheckAiracUpdates),
+        Space::new(Length::Fill, Length::Fixed(0.0)),
+        button(btn_label(Icon::Disk, "Save settings", style::MUTED, 13))
+            .style(style::secondary)
+            .padding(style::pad(8.0, 12.0))
+            .on_press(Message::Save),
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center);
+
+    let mut rows = Column::new().spacing(2);
+    for (index, target) in AIRAC_TARGETS.iter().enumerate() {
+        rows = rows.push(airac_row(app, target.name, index));
+    }
+
+    let table = panel(
+        "targets",
+        column![
+            row![
+                Space::new(Length::Fixed(26.0), Length::Fixed(0.0)),
+                text("add-on")
+                    .size(10)
+                    .color(style::FAINT)
+                    .width(Length::Fixed(196.0)),
+                text("folder")
+                    .size(10)
+                    .color(style::FAINT)
+                    .width(Length::Fill),
+                Space::new(Length::Fixed(96.0), Length::Fixed(0.0)),
+                Space::new(Length::Fixed(84.0), Length::Fixed(0.0)),
+                text("cycle")
+                    .size(10)
+                    .color(style::FAINT)
+                    .width(Length::Fixed(104.0)),
+                Space::new(Length::Fixed(80.0), Length::Fixed(0.0)),
+            ]
+            .spacing(8),
+            scrollable(rows).height(Length::Fill).style(style::scroller),
+        ]
+        .spacing(8)
+        .into(),
+    );
+
+    column![
+        row![installed_card, reference_card].spacing(12),
+        source,
+        actions,
+        progress_bar(0.0..=100.0, app.progress)
+            .height(Length::Fixed(4.0))
+            .style(style::bar),
+        table,
+        console(&app.airac_log_lines, AIRAC_LOG_ID, "airac activity"),
+    ]
+    .spacing(12)
+    .height(Length::Fill)
+    .into()
+}
+
+fn airac_row<'a>(app: &'a Wilco, name: &'static str, index: usize) -> Element<'a, Message> {
+    let enabled = app.airac_enabled.get(name).copied().unwrap_or(true);
+    let use_default = app.airac_use_default.get(name).copied().unwrap_or(true);
+    let path = app.airac_dir_display(name);
+    let scan = app.airac_scan.get(name).cloned().unwrap_or(TargetScan {
+        name: name.to_string(),
+        ..TargetScan::default()
+    });
+    let state = app.state_of(&scan);
+
+    let mut folder = text_input("not set", &path)
+        .padding(style::pad(6.0, 8.0))
+        .size(12)
+        .style(style::input);
+    if !use_default {
+        folder = folder.on_input(move |value| Message::AiracDirEdited(name.to_string(), value));
+    }
+
+    let mut browse = button(btn_label(Icon::Folder, "Browse", style::MUTED, 12))
+        .style(style::secondary)
+        .padding(style::pad(5.0, 8.0))
+        .width(Length::Fixed(92.0));
+    if !use_default {
+        browse = browse.on_press(Message::PickAiracDir(name.to_string()));
+    }
+
+    let cycle_label = if scan.cycle.is_some() {
+        format!("{}{}", cycle_text(&scan), short_revision(&scan))
+    } else {
+        "—".to_string()
+    };
+
+    let body = row![
+        container(
+            checkbox("", enabled)
+                .on_toggle(move |value| Message::ToggleAiracEnabled(name.to_string(), value))
+                .size(15)
+                .style(style::toggle)
+        )
+        .width(Length::Fixed(26.0)),
+        text(name)
+            .size(13)
+            .color(if enabled { style::TEXT } else { style::FAINT })
+            .width(Length::Fixed(196.0)),
+        container(folder).width(Length::Fill),
+        container(
+            checkbox("Default", use_default)
+                .on_toggle(move |value| Message::ToggleAiracDefault(name.to_string(), value))
+                .size(15)
+                .text_size(12)
+                .style(style::toggle)
+        )
+        .width(Length::Fixed(96.0)),
+        browse,
+        container(badge(cycle_label, state.colour())).width(Length::Fixed(104.0)),
+        button(btn_label(Icon::Download, "Install", style::MUTED, 12))
+            .style(style::secondary)
+            .padding(style::pad(5.0, 8.0))
+            .width(Length::Fixed(88.0))
+            .on_press_maybe(
+                (!app.busy && enabled).then(|| Message::InstallAiracTarget(name.to_string()))
+            ),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    container(body)
+        .style(if index % 2 == 0 {
+            style::row_even
+        } else {
+            style::row_odd
+        })
+        .padding(style::pad(6.0, 8.0))
+        .width(Length::Fill)
+        .into()
+}
+
+// ---- ofp briefing tab -----------------------------------------------------
+
+fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
+    let id_field = column![
+        row![
+            icons::view::<Message>(Icon::Pilot, style::FAINT, 15.0),
+            eyebrow("simbrief id"),
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center),
+        text_input("numeric user id", &app.username)
+            .on_input(Message::Username)
+            .padding(style::pad(8.0, 10.0))
+            .size(14)
+            .width(Length::Fixed(180.0))
+            .style(style::input),
+    ]
+    .spacing(6);
+
+    let load = button(btn_label(
+        Icon::Download,
+        if app.ofp_busy {
+            "Loading…"
+        } else {
+            "Load briefing"
+        },
+        style::CYAN,
+        14,
+    ))
+    .style(style::primary)
+    .padding(style::pad(10.0, 16.0))
+    .on_press_maybe((!app.ofp_busy).then_some(Message::LoadOfp));
+
+    let head = row![
+        id_field,
+        column![Space::new(Length::Fixed(0.0), Length::Fixed(16.0)), load],
+        Space::new(Length::Fill, Length::Fixed(0.0)),
+    ]
+    .spacing(14)
+    .align_y(Vertical::Bottom);
+
+    let Some(briefing) = &app.briefing else {
+        return column![
+            head,
+            container(
+                text("No briefing loaded. Enter your SimBrief ID and load one.")
+                    .size(13)
+                    .color(style::MUTED)
+            )
+            .style(style::strip)
+            .padding(16)
+            .width(Length::Fill),
+        ]
+        .spacing(14)
+        .height(Length::Fill)
+        .into();
+    };
+
+    let flight_info = panel(
+        "flight info",
+        row![
+            icon_field(Icon::Calendar, "plan date", &briefing.date, None),
+            icon_field(
+                Icon::Aircraft,
+                "acft",
+                &briefing.aircraft,
+                Some(format!(
+                    "{} · {}",
+                    briefing.aircraft_name, briefing.aircraft_reg
+                )),
+            ),
+            icon_field(Icon::Callsign, "callsign", &briefing.callsign, None),
+            icon_field(Icon::Clock, "etd", &briefing.etd, None),
+            icon_field(Icon::Clock, "eta", &briefing.eta, None),
+        ]
+        .spacing(24)
+        .into(),
+    );
+
+    let route_graphic = container(
+        row![
+            column![
+                text(&briefing.dep)
+                    .size(26)
+                    .font(style::MONO)
+                    .color(style::TEXT),
+                text(briefing.dep_name.as_deref().unwrap_or("—"))
+                    .size(10)
+                    .color(style::FAINT),
+            ]
+            .spacing(2),
+            column![
+                row![
+                    hline(70.0),
+                    icons::view::<Message>(Icon::Aircraft, style::MAGENTA, 22.0),
+                ]
+                .spacing(4)
+                .align_y(Vertical::Center),
+                text(format!(
+                    "{} ({} great circle) · {}",
+                    briefing.distance_nm, briefing.air_distance_nm, briefing.air_time
+                ))
+                .size(10)
+                .color(style::FAINT),
+            ]
+            .spacing(4)
+            .align_x(iced::alignment::Horizontal::Center)
+            .width(Length::Fixed(190.0)),
+            column![
+                text(&briefing.arr)
+                    .size(26)
+                    .font(style::MONO)
+                    .color(style::TEXT),
+                text(briefing.arr_name.as_deref().unwrap_or("—"))
+                    .size(10)
+                    .color(style::FAINT),
+            ]
+            .spacing(2),
+        ]
+        .spacing(10)
+        .align_y(Vertical::Center),
+    );
+
+    let route_panel = panel(
+        "route",
+        column![
+            route_graphic,
+            row![
+                icon_field(Icon::Runway, "dep rwy", &briefing.dep_rwy, None),
+                icon_field(Icon::Route, "sid", &briefing.sid, None),
+                icon_field(Icon::Runway, "arr rwy", &briefing.arr_rwy, None),
+                icon_field(Icon::Route, "star", &briefing.star, None),
+            ]
+            .spacing(24),
+            row![
+                icon_field(
+                    Icon::Alternate,
+                    "altn",
+                    &briefing.altn,
+                    briefing.altn_name.clone()
+                ),
+                icon_field(Icon::Gauge, "cruise", &briefing.cruise, None),
+                icon_field(
+                    Icon::Compass,
+                    "mach / tas",
+                    &briefing.cruise_mach,
+                    Some(briefing.cruise_tas.clone())
+                ),
+                icon_field(Icon::Callsign, "cost index", &briefing.cost_index, None),
+            ]
+            .spacing(24),
+            column![
+                eyebrow("route"),
+                text(&briefing.route)
+                    .size(13)
+                    .font(style::MONO)
+                    .color(style::CYAN),
+            ]
+            .spacing(6),
+        ]
+        .spacing(14)
+        .into(),
+    );
+
+    let weights_panel = panel(
+        "weights",
+        column![
+            row![
+                icon_field(
+                    Icon::Scale,
+                    "zfw",
+                    &briefing.zfw,
+                    Some(format!("max {}", briefing.max_zfw)),
+                ),
+                icon_field(
+                    Icon::Scale,
+                    "tow",
+                    &briefing.tow,
+                    Some(format!("max {}", briefing.max_tow)),
+                ),
+                icon_field(
+                    Icon::Scale,
+                    "ldw",
+                    &briefing.est_ldw,
+                    Some(format!("max {}", briefing.max_ldw)),
+                ),
+            ]
+            .spacing(24),
+            row![
+                icon_field(Icon::Scale, "oew", &briefing.oew, None),
+                icon_field(Icon::Scale, "payload", &briefing.payload, None),
+                icon_field(Icon::Scale, "cargo", &briefing.cargo, None),
+                icon_field(Icon::Passengers, "pax", &briefing.pax, None),
+            ]
+            .spacing(24),
+        ]
+        .spacing(14)
+        .into(),
+    );
+
+    let fuel_panel = panel(
+        "fuel",
+        column![
+            row![
+                icon_field(Icon::Fuel, "taxi", &briefing.fuel_taxi, None),
+                icon_field(Icon::Fuel, "trip", &briefing.fuel_trip, None),
+                icon_field(Icon::Fuel, "contingency", &briefing.fuel_contingency, None),
+                icon_field(Icon::Fuel, "alternate", &briefing.fuel_alternate, None),
+            ]
+            .spacing(24),
+            row![
+                icon_field(Icon::Fuel, "reserve", &briefing.fuel_reserve, None),
+                icon_field(Icon::Fuel, "extra", &briefing.fuel_extra, None),
+                icon_field(Icon::Fuel, "takeoff", &briefing.fuel_takeoff, None),
+                icon_field(Icon::Fuel, "landing", &briefing.fuel_landing, None),
+            ]
+            .spacing(24),
+            row![
+                icon_field(Icon::Compass, "avg w/c", &briefing.wind_component, None),
+                icon_field(Icon::Fuel, "block / ramp", &briefing.block_fuel, None),
+            ]
+            .spacing(24),
+        ]
+        .spacing(14)
+        .into(),
+    );
+
+    let weather_panel = panel(
+        "weather",
+        column![
+            weather_card(
+                "dep",
+                &briefing.dep,
+                &[("metar", briefing.metar_dep.as_str())]
+            ),
+            weather_card(
+                "arr",
+                &briefing.arr,
+                &[
+                    ("metar", briefing.metar_arr.as_str()),
+                    ("taf", briefing.taf_arr.as_str()),
+                ],
+            ),
+            weather_card(
+                "altn",
+                &briefing.altn,
+                &[("metar", briefing.metar_altn.as_str())]
+            ),
+        ]
+        .spacing(14)
+        .into(),
+    );
+
+    column![
+        head,
+        scrollable(
+            column![
+                flight_info,
+                route_panel,
+                weights_panel,
+                fuel_panel,
+                weather_panel
+            ]
+            .spacing(12)
+        )
+        .height(Length::Fill)
+        .style(style::scroller),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+/// An icon, an eyebrow label, the value in mono, and an optional muted
+/// second line (a name, a "max ..." note, a secondary unit).
+fn icon_field<'a>(
+    icon: Icon,
+    label: &str,
+    value: &'a str,
+    caption: Option<String>,
+) -> Element<'a, Message> {
+    let head = row![
+        icons::view::<Message>(icon, style::CYAN, 19.0),
+        eyebrow(label),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center);
+
+    let mut stack = column![
+        head,
+        text(value).size(14).font(style::MONO).color(style::TEXT)
+    ]
+    .spacing(4);
+    if let Some(caption) = caption {
+        if !caption.trim().is_empty() && caption != "—" {
+            stack = stack.push(text(caption).size(10).color(style::FAINT));
+        }
+    }
+    stack.width(Length::Fixed(150.0)).into()
+}
+
+fn weather_card<'a>(
+    role: &str,
+    icao: &'a str,
+    groups: &[(&'static str, &'a str)],
+) -> Element<'a, Message> {
+    let mut body = column![row![
+        text(role.to_uppercase()).size(11).color(style::FAINT),
+        text(icao).size(14).font(style::MONO).color(style::CYAN),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center)]
+    .spacing(10);
+
+    let mut any_decoded = false;
+    for &(kind, raw) in groups {
+        if raw.trim().is_empty() || raw == "—" {
+            continue;
+        }
+        let decoded = crate::ofp::decode(raw);
+
+        let mut group_box = column![row![
+            text(kind.to_uppercase()).size(10).color(style::MAGENTA),
+            text(raw).size(11).font(style::MONO).color(style::MUTED),
+        ]
+        .spacing(8)]
+        .spacing(8);
+
+        if let Some(card) = &decoded {
+            any_decoded = true;
+            let mut pieces: Vec<Element<'a, Message>> = Vec::new();
+            if let Some(category) = card.category {
+                pieces.push(badge(category.label().to_string(), category.colour()));
+            }
+            if let Some((dir, speed)) = &card.wind {
+                pieces.push(icon_chip(Icon::Wind, format!("{dir} / {speed}")));
+            }
+            if card.cavok {
+                pieces.push(icon_chip(Icon::Sun, "CAVOK".to_string()));
+            } else if let Some(vis) = &card.visibility {
+                pieces.push(icon_chip(Icon::Visibility, vis.clone()));
+            }
+            if !card.sky.is_empty() {
+                let sky = card
+                    .sky
+                    .iter()
+                    .map(|l| match l.height_ft {
+                        Some(h) => format!("{} {h}ft", l.cover),
+                        None => l.cover.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                pieces.push(icon_chip(Icon::Cloud, sky));
+            }
+            if !card.weather_codes.is_empty() {
+                pieces.push(icon_chip(Icon::Cloud, card.weather_codes.join(" ")));
+            }
+            if let Some((t, d)) = card.temp_dewpoint {
+                pieces.push(icon_chip(Icon::Thermometer, format!("{t}°C / {d}°C")));
+            }
+            if let Some(qnh) = &card.altimeter {
+                pieces.push(icon_chip(Icon::Gauge, qnh.clone()));
+            }
+
+            const CHIPS_PER_LINE: usize = 4;
+            let mut lines = Column::new().spacing(8);
+            let mut current = row![].spacing(8);
+            let total = pieces.len();
+            for (index, piece) in pieces.into_iter().enumerate() {
+                current = current.push(piece);
+                if (index + 1) % CHIPS_PER_LINE == 0 || index + 1 == total {
+                    lines = lines.push(current);
+                    current = row![].spacing(8);
+                }
+            }
+            group_box = group_box.push(lines);
+        }
+
+        body = body.push(group_box);
+    }
+
+    if !any_decoded {
+        body = body.push(text("Not enough to decode.").size(11).color(style::FAINT));
+    }
+
+    container(body)
+        .style(style::strip)
+        .padding(14)
+        .width(Length::Fill)
+        .into()
+}
+
+fn icon_chip(icon: Icon, value: String) -> Element<'static, Message> {
+    container(
+        row![
+            icons::view::<Message>(icon, style::MUTED, 17.0),
+            text(value).size(12).font(style::MONO).color(style::TEXT),
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center),
+    )
+    .style(|_t: &Theme| container::Style {
+        background: Some(Background::Color(style::RAISED)),
+        border: Border {
+            color: style::HAIRLINE,
+            width: 1.0,
+            radius: 5.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .padding(style::pad(5.0, 9.0))
+    .into()
+}
+
+fn hline(width: f32) -> Element<'static, Message> {
+    container(Space::new(Length::Fixed(width), Length::Fixed(2.0)))
+        .style(style::divider)
+        .into()
+}
+
+// ---- directories page ----------------------------------------------------
+
+fn directories_page(app: &Wilco) -> Element<'_, Message> {
+    let head = row![
+        button(text("Back").size(13))
+            .style(style::ghost)
+            .padding(style::pad(4.0, 8.0))
+            .on_press(Message::Page(Page::Main)),
+        text("Target directories").size(18),
+        Space::new(Length::Fill, Length::Fixed(0.0)),
+        button(btn_label(Icon::Disk, "Save settings", style::MUTED, 13))
+            .style(style::secondary)
+            .padding(style::pad(8.0, 12.0))
+            .on_press(Message::Save),
+    ]
+    .spacing(12)
+    .align_y(Vertical::Center);
+
+    let root = row![
+        text("X-Plane root")
+            .size(13)
+            .color(style::MUTED)
+            .width(Length::Fixed(120.0)),
+        text_input("/path/to/X-Plane 12", &app.xplane_root)
+            .on_input(Message::XplaneRoot)
+            .padding(style::pad(7.0, 9.0))
+            .size(13)
+            .style(style::input),
+        button(btn_label(Icon::Folder, "Browse", style::MUTED, 12))
+            .style(style::secondary)
+            .padding(style::pad(6.0, 10.0))
+            .on_press(Message::PickXplaneRoot),
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center);
+
+    let mut rows = Column::new().spacing(2);
+    for (index, spec) in FORMATS.iter().enumerate() {
+        let key = spec.key;
+        let standard = app.uses_standard(key);
+        let value = app.format_dir_display(key);
+
+        let mut field = text_input("not set", &value)
+            .padding(style::pad(6.0, 8.0))
+            .size(12)
+            .style(style::input);
+        if !standard {
+            field = field.on_input(move |v| Message::DirEdited(key.to_string(), v));
+        }
+
+        let mut browse = button(btn_label(Icon::Folder, "Browse", style::MUTED, 12))
+            .style(style::secondary)
+            .padding(style::pad(5.0, 8.0))
+            .width(Length::Fixed(92.0));
+        if !standard {
+            browse = browse.on_press(Message::PickDir(key.to_string()));
+        }
+
+        let mut standard_toggle = checkbox("Standard", standard)
+            .size(15)
+            .text_size(12)
+            .style(style::toggle);
+        if spec.standard_path.is_some() {
+            standard_toggle =
+                standard_toggle.on_toggle(move |v| Message::ToggleStandardDir(key.to_string(), v));
+        }
+
+        let body = row![
+            text(key)
+                .size(13)
+                .width(Length::Fixed(88.0))
+                .color(style::TEXT),
+            container(field).width(Length::Fill),
+            container(standard_toggle).width(Length::Fixed(104.0)),
+            browse,
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center);
+
+        rows = rows.push(
+            container(body)
+                .style(if index % 2 == 0 {
+                    style::row_even
+                } else {
+                    style::row_odd
+                })
+                .padding(style::pad(6.0, 8.0))
+                .width(Length::Fill),
+        );
+    }
+
+    column![
+        head,
+        panel("x-plane installation", root.into()),
+        panel(
+            "per format",
+            column![
+                scrollable(rows).height(Length::Fill).style(style::scroller),
+                text(
+                    "Standard resolves to X-Plane's own folders under the root above. \
+                     TDS has no standard folder, so set that one by hand."
+                )
+                .size(11)
+                .color(style::FAINT),
+            ]
+            .spacing(8)
+            .into()
+        ),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+// ---- help and license ----------------------------------------------------
+
+fn help_page() -> Element<'static, Message> {
+    let block = |title: &'static str, lines: Vec<&'static str>| {
+        let mut items = Column::new().spacing(6);
+        for line in lines {
+            items = items.push(
+                row![
+                    text("·").size(13).color(style::MAGENTA),
+                    text(line).size(13).color(style::TEXT),
+                ]
+                .spacing(8),
+            );
+        }
+        panel(title, items.into())
+    };
+
+    column![
+        page_head("Help"),
+        block(
+            "flightplans",
+            vec![
+                "Enter your numeric SimBrief ID, then pick the formats you fly with.",
+                "Set the X-Plane root once and most formats resolve their own folder.",
+                "Fetch and download pulls the current plan for every selected format.",
+                "Auto-update polls SimBrief every 30 seconds and offers new plans as they appear.",
+                "Zibo always writes b738x.xml; every other format rotates 01, 02, 03…",
+            ],
+        ),
+        block(
+            "airac",
+            vec![
+                "Download the Navigraph ZIPs yourself, then point the source folder at them.",
+                "Enable the add-ons you want and install all enabled in one pass.",
+                "Cycle numbers come from each add-on's own .index or cycle.json file.",
+                "Green matches the reference cycle, amber is behind it, blue is ahead of it.",
+            ],
+        ),
+        Space::new(Length::Fill, Length::Fill),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+fn license_page() -> Element<'static, Message> {
+    let body = "";
+
+    column![
+        page_head("License · GPL v3 or later"),
+        container(scrollable(text(body).size(13)).style(style::scroller))
+            .style(style::panel)
+            .padding(16)
+            .height(Length::Fill),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+fn page_head(title: &'static str) -> Element<'static, Message> {
+    row![
+        button(text("Back").size(13))
+            .style(style::ghost)
+            .padding(style::pad(4.0, 8.0))
+            .on_press(Message::Page(Page::Main)),
+        text(title).size(18),
+    ]
+    .spacing(12)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+// ---- shared pieces -------------------------------------------------------
+
+fn panel<'a>(title: &str, body: Element<'a, Message>) -> Element<'a, Message> {
+    container(column![eyebrow(title), body].spacing(12))
+        .style(style::panel)
+        .padding(16)
+        .width(Length::Fill)
+        .into()
+}
+
+fn btn_label(icon: Icon, label: &str, colour: Color, size: u16) -> Element<'static, Message> {
+    row![
+        icons::view::<Message>(icon, colour, (size as f32) + 6.0),
+        text(label.to_string()).size(size),
+    ]
+    .spacing(7)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+fn eyebrow(label: &str) -> Element<'static, Message> {
+    text(label.to_uppercase())
+        .size(10)
+        .color(style::FAINT)
+        .into()
+}
+
+fn badge(label: String, colour: Color) -> Element<'static, Message> {
+    container(text(label).size(11).font(style::MONO).color(colour))
+        .style(style::badge(colour))
+        .padding(style::pad(3.0, 7.0))
+        .into()
+}
+
+fn lamp(colour: Color) -> Element<'static, Message> {
+    container(Space::new(Length::Fixed(8.0), Length::Fixed(8.0)))
+        .style(style::lamp(colour))
+        .into()
+}
+
+fn hairline() -> Element<'static, Message> {
+    container(Space::new(Length::Fill, Length::Fixed(1.0)))
+        .style(style::divider)
+        .width(Length::Fill)
+        .into()
+}
+
+fn vline() -> Element<'static, Message> {
+    container(Space::new(Length::Fixed(1.0), Length::Fixed(34.0)))
+        .style(style::divider)
+        .into()
+}
+
+fn with_tip<'a>(content: Element<'a, Message>, tip: &'static str) -> Element<'a, Message> {
+    tooltip(
+        content,
+        container(text(tip).size(12))
+            .style(style::tooltip_box)
+            .padding(8)
+            .max_width(320),
+        tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .into()
+}
+
+fn console<'a>(lines: &'a [LogLine], id: &'static str, title: &str) -> Element<'a, Message> {
+    let mut body = Column::new().spacing(3);
+    if lines.is_empty() {
+        body = body.push(
+            text("Nothing logged yet.")
+                .size(12)
+                .font(style::MONO)
+                .color(style::FAINT),
+        );
+    }
+    for line in lines {
+        body = body.push(
+            row![
+                text(&line.stamp)
+                    .size(11)
+                    .font(style::MONO)
+                    .color(style::FAINT)
+                    .width(Length::Fixed(62.0)),
+                text(&line.text)
+                    .size(12)
+                    .font(style::MONO)
+                    .color(line.kind.colour()),
+            ]
+            .spacing(8),
+        );
+    }
+
+    column![
+        eyebrow(title),
+        container(
+            scrollable(body)
+                .id(scrollable::Id::new(id))
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .style(style::scroller)
+        )
+        .style(style::console)
+        .padding(10)
+        .height(Length::Fill)
+        .width(Length::Fill),
+    ]
+    .spacing(6)
+    .height(Length::Fill)
+    .into()
+}
+
+fn cycle_text(scan: &TargetScan) -> String {
+    scan.cycle
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "----".to_string())
+}
+
+fn revision_text(scan: &TargetScan) -> String {
+    match (scan.cycle, scan.revision) {
+        (Some(_), Some(revision)) => format!("revision {revision}"),
+        (Some(_), None) => "revision unknown".to_string(),
+        _ => "nothing found on disk".to_string(),
+    }
+}
+
+fn short_revision(scan: &TargetScan) -> String {
+    scan.revision.map(|r| format!(" r{r}")).unwrap_or_default()
+}
+
+fn blank_to_dash(value: &str) -> String {
+    if value.trim().is_empty() {
+        "—".to_string()
+    } else {
+        value.to_string()
+    }
+}

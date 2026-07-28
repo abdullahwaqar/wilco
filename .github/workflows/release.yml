@@ -1,0 +1,107 @@
+name: release
+
+on:
+    push:
+        tags:
+            - "v*"
+
+permissions:
+    contents: write
+
+jobs:
+    build:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: ubuntu-latest
+                      target: x86_64-unknown-linux-gnu
+                      name: linux-x86_64
+                    - os: macos-latest
+                      target: aarch64-apple-darwin
+                      name: macos-arm64
+                    - os: macos-13
+                      target: x86_64-apple-darwin
+                      name: macos-x86_64
+                    - os: windows-latest
+                      target: x86_64-pc-windows-msvc
+                      name: windows-x86_64
+
+        runs-on: ${{ matrix.os }}
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: install linux GUI deps
+              if: runner.os == 'Linux'
+              run: |
+                  sudo apt-get update -qq
+                  sudo apt-get install -y -qq \
+                    libgtk-3-dev \
+                    libxkbcommon-dev \
+                    libxkbcommon-x11-dev \
+                    libwayland-dev \
+                    libx11-dev \
+                    libxrandr-dev \
+                    libxi-dev \
+                    libxcursor-dev \
+                    libgl1-mesa-dev \
+                    libfontconfig1-dev \
+                    libdbus-1-dev \
+                    pkg-config
+
+            - name: install rust
+              uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: ${{ matrix.target }}
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: ${{ matrix.target }}
+
+            - name: build (release, fat LTO)
+              env:
+                  CARGO_PROFILE_RELEASE_LTO: "fat"
+              run: cargo build --release --target ${{ matrix.target }}
+
+            - name: package (unix)
+              if: runner.os != 'Windows'
+              shell: bash
+              run: |
+                  cd target/${{ matrix.target }}/release
+                  tar -czf ../../../wilco_${{ github.ref_name }}_${{ matrix.name }}.tar.gz wilco
+                  cd ../../..
+                  sha256sum wilco_${{ github.ref_name }}_${{ matrix.name }}.tar.gz > wilco_${{ github.ref_name }}_${{ matrix.name }}.tar.gz.sha256
+
+            - name: package (windows)
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  Compress-Archive -Path target/${{ matrix.target }}/release/wilco.exe -DestinationPath wilco_${{ github.ref_name }}_${{ matrix.name }}.zip
+                  (Get-FileHash wilco_${{ github.ref_name }}_${{ matrix.name }}.zip -Algorithm SHA256).Hash | Out-File -Encoding ascii wilco_${{ github.ref_name }}_${{ matrix.name }}.zip.sha256
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: wilco-${{ matrix.name }}
+                  path: |
+                      wilco_*.tar.gz
+                      wilco_*.tar.gz.sha256
+                      wilco_*.zip
+                      wilco_*.zip.sha256
+                  retention-days: 1
+
+    release:
+        needs: build
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  path: artifacts
+                  merge-multiple: true
+
+            - name: release
+              uses: softprops/action-gh-release@v2
+              with:
+                  files: artifacts/*
+                  generate_release_notes: true
+                  draft: false
