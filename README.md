@@ -13,7 +13,9 @@ Just unzip it and run it, no setup or install wizard involved.
 
 ## Why this exists
 
-Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft wants, check if your nav data is still current, and skim the OFP for fuel and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places. WILCO just does those steps from one window instead of three.
+Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft or addon wants, make sure your nav data is still current, and read through the OFP for route, fuel, and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places depending on what you're doing. WILCO does those three things from one window instead of switching between SimBrief's website, your file manager, and a PDF reader.
+
+Runs natively on Windows, macOS, and Linux. WILCO is built in Rust and ships as a native binary for all three, and it's open source, so you can see exactly what it's doing with your files or build it yourself.
 
 ---
 
@@ -22,6 +24,7 @@ Getting ready for a flight in SimBrief usually means the same few steps every ti
 Grab the latest version from the [Releases page](https://github.com/abdullahwaqar/wilco/releases).
 
 - **Windows**: download the `.zip`, unzip it, run `wilco.exe`.
+- **macOS**: download the `.tar.gz` (`macos-arm64` for Apple Silicon, `macos-x86_64` for Intel Macs), extract it, run `wilco`.
 - **Linux**: download the `.tar.gz`, extract it, run `wilco`.
 
 That's it. No installation wizard, the app runs straight from the unzipped folder.
@@ -76,5 +79,8 @@ A target folder probably isn't set for that format yet. Check the Flightplans ta
 
 **"AIRAC cycle not found"**
 This usually means WILCO hasn't detected an installed cycle yet. Make sure your X-Plane root path is set. If it's already set, it may just mean nothing's been installed there yet.
+
+**macOS won't open the app / "unidentified developer"**
+The macOS build isn't signed or notarized, so Gatekeeper blocks it on first launch. Right-click (or Control-click) `wilco` and choose Open, then confirm in the dialog that pops up. You only need to do this once. If that doesn't work, run this once from Terminal in the folder you extracted it to: `xattr -d com.apple.quarantine wilco`
 
 If something still isn't working, open an [issue on GitHub](https://github.com/abdullahwaqar/wilco/issues) with what you tried and what happened.
