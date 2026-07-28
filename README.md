@@ -1,0 +1,71 @@
+# WILCO
+
+WILCO is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, and shows you a readable flight briefing, all in one place.
+
+## Why this exists
+
+Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft wants, check if your nav data is still current, and skim the OFP for fuel and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places. WILCO just does those steps from one window instead of three.
+
+---
+
+## Download
+
+Grab the latest version from the [Releases page](https://github.com/abdullahwaqar/wilco/releases).
+
+- **Windows**: download the `.zip`, unzip it, run `wilco.exe`.
+- **Linux**: download the `.tar.gz`, extract it, run `wilco`.
+
+That's it. No installation wizard, the app runs straight from the unzipped folder.
+
+---
+
+## First run: finding your SimBrief Pilot ID
+
+WILCO needs your **SimBrief Pilot ID** to know which flightplan is yours.
+
+This trips a lot of people up, so read this carefully: it's the **numeric ID**, not your username or display name.
+
+You can find it two ways:
+
+- On the SimBrief dispatch page, look at the URL. It'll contain something like `...userid=123456`. That number is your ID.
+- On your SimBrief profile page, your Pilot ID is listed directly.
+
+Enter that number into WILCO once, and it'll remember it.
+
+---
+
+## The three tabs
+
+### Flightplans
+
+Tick the file formats your aircraft or add-ons need (PDF, FMS, X-Plane native format, etc.), then hit **Fetch and Download**. WILCO drops each file into the correct X-Plane folder automatically, no manual copy-pasting required.
+
+Turn on **Auto-Update** and WILCO will quietly check SimBrief every 30 seconds while you're planning, and hand you the new plan the moment it's ready. Handy if you're still tweaking fuel or route in SimBrief.
+
+### AIRAC
+
+Point WILCO at the folder where your Navigraph AIRAC ZIP downloads land, then enable the add-ons you actually fly with (WILCO supports around a dozen popular ones). Click **Install** once, and it updates every enabled add-on's nav data in one go, instead of unzipping into each add-on's folder by hand, one at a time.
+
+### OFP Briefing
+
+A clean, readable one-page summary of your whole flight (route, fuel, weights, and weather) without needing to open the full SimBrief PDF.
+
+---
+
+## Where do the files actually go?
+
+Most formats go straight into X-Plane's own standard folders once you've set your **X-Plane root path** in WILCO. Just do this once and forget about it.
+
+The one exception: **TDS/GTNXi** doesn't have a standard install location, so that one needs its target folder set manually the first time.
+
+---
+
+## Troubleshooting
+
+**"Nothing downloaded"**
+A target folder probably isn't set for that format yet. Check the Flightplans tab and make sure a destination is configured.
+
+**"AIRAC cycle not found"**
+This usually means WILCO hasn't detected an installed cycle yet. Make sure your X-Plane root path is set. If it's already set, it may just mean nothing's been installed there yet.
+
+If something still isn't working, open an [issue on GitHub](https://github.com/abdullahwaqar/wilco/issues) with what you tried and what happened.
