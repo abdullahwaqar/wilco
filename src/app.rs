@@ -22,11 +22,18 @@ const MAX_LOG_LINES: usize = 600;
 pub const LOG_ID: &str = "flightplan-log";
 pub const AIRAC_LOG_ID: &str = "airac-log";
 
+/// Number of pages in the native OFP document view. Kept as a constant
+/// rather than derived from the briefing, since the page split (general,
+/// weights/fuel, weather, vertical profile, nav log) is fixed regardless
+/// of what SimBrief returns.
+pub const DOCUMENT_PAGES: usize = 5;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Flightplans,
     Airac,
     Ofp,
+    Document,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -275,6 +282,7 @@ pub enum Message {
         slot: AirportSlot,
         outcome: Option<(String, String)>,
     },
+    DocumentPage(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,6 +334,7 @@ pub struct Wilco {
     pub briefing: Option<crate::ofp::Briefing>,
     pub ofp_busy: bool,
     pub ofp_error: Option<String>,
+    pub document_page: usize,
 }
 
 impl Wilco {
@@ -422,6 +431,7 @@ impl Wilco {
             briefing: None,
             ofp_busy: false,
             ofp_error: None,
+            document_page: 0,
         };
 
         app.flight = app.card_from_stored();
@@ -1255,6 +1265,10 @@ impl Wilco {
                         AirportSlot::Altn => briefing.altn_name = Some(label),
                     }
                 }
+                Task::none()
+            }
+            Message::DocumentPage(page) => {
+                self.document_page = page.min(DOCUMENT_PAGES.saturating_sub(1));
                 Task::none()
             }
 

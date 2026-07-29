@@ -70,6 +70,52 @@ pub struct Briefing {
     pub dep_name: Option<String>,
     pub arr_name: Option<String>,
     pub altn_name: Option<String>,
+
+    /// Waypoint-by-waypoint navlog, used to draw the vertical profile.
+    /// Empty if SimBrief didn't return a `navlog.fix` array (e.g. Detailed
+    /// Navlog wasn't enabled when the OFP was generated) — the profile
+    /// view degrades to "not enough data" rather than guessing.
+    pub navlog: Vec<NavlogFix>,
+}
+
+/// A single waypoint from SimBrief's navlog, trimmed to what the vertical
+/// profile needs. Field paths (`navlog.fix[].ident/altitude_feet/distance/
+/// stage/is_sid_star`) match the schema documented by Microsoft's MSFS
+/// avionics mirror (`SimbriefNavlogFix`), which independently corroborates
+/// the same shape this module already assumed for other OFP fields — but
+/// it's still community documentation of a third party's API, not verified
+/// against a live payload in this session. Every field degrades quietly
+/// (missing altitude just excludes that fix from the profile line) rather
+/// than guessing at a value.
+#[derive(Debug, Clone, Default)]
+pub struct NavlogFix {
+    pub ident: String,
+    pub is_sid_star: bool,
+    pub stage: String,
+    pub altitude_ft: Option<f64>,
+    /// Running total distance from the origin, in NM. SimBrief reports
+    /// `distance` as the length of that one leg, not a cumulative value —
+    /// this field is the cumulative sum, computed once here so the profile
+    /// renderer doesn't have to.
+    pub distance_from_origin_nm: f64,
+}
+
+impl NavlogFix {
+    /// Formats the altitude the same way `Briefing::cruise` already does,
+    /// so the nav log table and the rest of the document read consistently.
+    pub fn altitude_label(&self) -> String {
+        match self.altitude_ft {
+            Some(alt) => {
+                let alt = alt.round() as i64;
+                if alt >= 1000 {
+                    format!("FL{}", (alt as f64 / 100.0).round() as i64)
+                } else {
+                    format!("FL{alt}")
+                }
+            }
+            None => DASH.to_string(),
+        }
+    }
 }
 
 const DASH: &str = "—";
@@ -276,7 +322,40 @@ pub fn parse(json: &Value) -> Briefing {
     b.taf_arr = field(weather, "dest_taf").unwrap_or_else(|| DASH.to_string());
     b.metar_altn = field(weather, "alt_metar").unwrap_or_else(|| DASH.to_string());
 
+    b.navlog = parse_navlog(json);
+
     b
+}
+
+/// Reads `navlog.fix[]`, if present, into a flat list with a running
+/// cumulative distance. Returns an empty Vec — not an error — if the key
+/// is missing or isn't an array, since "no navlog" is an expected, valid
+/// state (e.g. Detailed Navlog wasn't enabled for this OFP).
+fn parse_navlog(json: &Value) -> Vec<NavlogFix> {
+    let Some(fixes) = json
+        .get("navlog")
+        .and_then(|navlog| navlog.get("fix"))
+        .and_then(|fix| fix.as_array())
+    else {
+        return Vec::new();
+    };
+
+    let mut running_distance = 0.0;
+    let mut out = Vec::with_capacity(fixes.len());
+    for fix in fixes {
+        let leg_distance = numeric_field(fix, "distance").unwrap_or(0.0);
+        running_distance += leg_distance;
+        out.push(NavlogFix {
+            ident: field(fix, "ident").unwrap_or_else(|| DASH.to_string()),
+            is_sid_star: field(fix, "is_sid_star")
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false),
+            stage: field(fix, "stage").unwrap_or_default(),
+            altitude_ft: numeric_field(fix, "altitude_feet"),
+            distance_from_origin_nm: running_distance,
+        });
+    }
+    out
 }
 
 fn year_of(epoch_seconds: i64) -> i32 {
@@ -513,6 +592,171 @@ fn flight_category(card: &WxCard) -> FlightCategory {
     } else {
         FlightCategory::Vfr
     }
+}
+
+fn to_hex(colour: iced::Color) -> String {
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        (colour.r * 255.0).round() as u8,
+        (colour.g * 255.0).round() as u8,
+        (colour.b * 255.0).round() as u8
+    )
+}
+
+fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Renders the OFP's altitude-vs-distance profile as inline SVG markup —
+/// same rendering path `icons.rs` already uses via `svg::Handle::from_memory`,
+/// rather than a `Canvas` widget, since this codebase has no other Canvas
+/// usage to confirm the exact API against.
+///
+/// Returns `None` if fewer than two navlog fixes carry an altitude, since
+/// there is nothing meaningful to plot — the caller should show a "not
+/// enough data" placeholder in that case rather than an empty chart.
+pub fn vertical_profile_svg(
+    fixes: &[NavlogFix],
+    width: f32,
+    height: f32,
+    ink: iced::Color,
+    muted: iced::Color,
+    rule: iced::Color,
+) -> Option<String> {
+    let points: Vec<&NavlogFix> = fixes.iter().filter(|f| f.altitude_ft.is_some()).collect();
+    if points.len() < 2 {
+        return None;
+    }
+
+    let width = width as f64;
+    let height = height as f64;
+    let left = 40.0_f64;
+    let right = 10.0_f64;
+    // Extra headroom on top vs. the earlier version, so per-waypoint idents
+    // drawn above the line have somewhere to sit without clipping.
+    let top = 22.0_f64;
+    let bottom = 20.0_f64;
+    let plot_w = (width - left - right).max(1.0);
+    let plot_h = (height - top - bottom).max(1.0);
+
+    let max_dist = points
+        .last()
+        .map(|f| f.distance_from_origin_nm)
+        .unwrap_or(1.0)
+        .max(1.0);
+    let max_alt = points
+        .iter()
+        .filter_map(|f| f.altitude_ft)
+        .fold(0.0_f64, f64::max)
+        .max(1000.0);
+
+    let x_of = |distance: f64| left + (distance / max_dist) * plot_w;
+    let y_of = |altitude: f64| top + plot_h - (altitude / max_alt) * plot_h;
+    let baseline_y = top + plot_h;
+
+    let mut polyline = String::new();
+    for fix in &points {
+        let altitude = fix.altitude_ft.unwrap_or(0.0);
+        polyline.push_str(&format!(
+            "{:.1},{:.1} ",
+            x_of(fix.distance_from_origin_nm),
+            y_of(altitude)
+        ));
+    }
+    let polyline = polyline.trim_end().to_string();
+
+    let first_x = x_of(points[0].distance_from_origin_nm);
+    let last_x = x_of(points[points.len() - 1].distance_from_origin_nm);
+
+    let ink_hex = to_hex(ink);
+    let muted_hex = to_hex(muted);
+    let rule_hex = to_hex(rule);
+
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\">"
+    ));
+
+    // Ground baseline.
+    svg.push_str(&format!(
+        "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"1\"/>",
+        left,
+        baseline_y,
+        width - right,
+        baseline_y,
+        rule_hex
+    ));
+
+    // Dashed markers at every climb/cruise/descent stage transition
+    // (in practice: top of climb and top of descent).
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if !a.stage.is_empty() && !b.stage.is_empty() && a.stage != b.stage {
+            let x = x_of(b.distance_from_origin_nm);
+            svg.push_str(&format!(
+                "<line x1=\"{x:.1}\" y1=\"{top:.1}\" x2=\"{x:.1}\" y2=\"{baseline_y:.1}\" \
+                 stroke=\"{rule_hex}\" stroke-width=\"1\" stroke-dasharray=\"3,3\"/>",
+            ));
+        }
+    }
+
+    // Filled area under the profile line.
+    svg.push_str(&format!(
+        "<path d=\"M {:.1} {:.1} L {} L {:.1} {:.1} Z\" fill=\"{}\" fill-opacity=\"0.10\" stroke=\"none\"/>",
+        first_x, baseline_y, polyline, last_x, baseline_y, ink_hex
+    ));
+
+    // The profile line itself.
+    svg.push_str(&format!(
+        "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.6\"/>",
+        polyline, ink_hex
+    ));
+
+    // Top-of-scale altitude label.
+    svg.push_str(&format!(
+        "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"{}\">FL{}</text>",
+        left,
+        top - 8.0,
+        muted_hex,
+        (max_alt / 100.0).round() as i64
+    ));
+
+    // A dot at every waypoint, with its ident above — decluttered by a
+    // minimum pixel gap so dense navlogs (lots of closely-spaced DCT/
+    // airway fixes) don't turn into an unreadable smear of overlapping
+    // text. The first and last points always get a label regardless of
+    // spacing, since departure and arrival idents matter most.
+    let min_label_gap = 26.0_f64;
+    let last_index = points.len() - 1;
+    let mut last_label_x: Option<f64> = None;
+    for (index, fix) in points.iter().enumerate() {
+        let x = x_of(fix.distance_from_origin_nm);
+        let y = y_of(fix.altitude_ft.unwrap_or(0.0));
+
+        svg.push_str(&format!(
+            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"2\" fill=\"{ink_hex}\"/>",
+        ));
+
+        let force_label = index == 0 || index == last_index;
+        let far_enough = last_label_x
+            .map(|prev| (x - prev).abs() >= min_label_gap)
+            .unwrap_or(true);
+        if force_label || far_enough {
+            last_label_x = Some(x);
+            let label_y = (y - 6.0).max(top - 4.0);
+            svg.push_str(&format!(
+                "<text x=\"{x:.1}\" y=\"{label_y:.1}\" font-size=\"7\" fill=\"{muted_hex}\" \
+                 text-anchor=\"middle\">{ident}</text>",
+                ident = escape_xml(&fix.ident),
+            ));
+        }
+    }
+
+    svg.push_str("</svg>");
+    Some(svg)
 }
 
 pub async fn airport_name(icao: String) -> Option<(String, String)> {
