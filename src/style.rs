@@ -12,7 +12,6 @@ macro_rules! rgb {
     };
 }
 
-
 pub const BASE: Color = rgb!(0x0a, 0x0f, 0x14);
 pub const RAIL: Color = rgb!(0x07, 0x0b, 0x0f);
 pub const PANEL: Color = rgb!(0x10, 0x18, 0x21);
@@ -33,6 +32,18 @@ pub const LAMP_OFF: Color = rgb!(0x4a, 0x55, 0x63);
 
 pub const MONO: Font = Font::DEFAULT;
 
+// ---- document page tokens --------------------------------------------
+// The native OFP document view is deliberately paper-toned rather than
+// matching the avionics-panel dark theme above: it is meant to read as
+// "this is a page," floating on the dark canvas, not as another panel.
+pub const PAPER: Color = rgb!(0xf4, 0xef, 0xe3);
+pub const PAPER_RAISED: Color = rgb!(0xe9, 0xe2, 0xd0);
+pub const PAPER_BORDER: Color = rgb!(0xc9, 0xbf, 0xa6);
+
+pub const INK: Color = rgb!(0x1e, 0x1a, 0x14);
+pub const INK_MUTED: Color = rgb!(0x6b, 0x62, 0x52);
+pub const INK_FAINT: Color = rgb!(0x9a, 0x90, 0x7c);
+
 /// Vertical/horizontal padding, spelled out so there is no ambiguity about
 /// which numeric conversion is in play.
 pub fn pad(vertical: f32, horizontal: f32) -> iced::Padding {
@@ -43,7 +54,6 @@ pub fn pad(vertical: f32, horizontal: f32) -> iced::Padding {
         left: horizontal,
     }
 }
-
 
 pub fn theme() -> Theme {
     Theme::custom(
@@ -57,7 +67,6 @@ pub fn theme() -> Theme {
         },
     )
 }
-
 
 pub fn rail(_t: &Theme) -> container::Style {
     container::Style {
@@ -180,7 +189,6 @@ pub fn badge(accent: Color) -> impl Fn(&Theme) -> container::Style {
         ..container::Style::default()
     }
 }
-
 
 fn shadow_none() -> Shadow {
     Shadow {
@@ -347,7 +355,6 @@ pub fn chip(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style 
     }
 }
 
-
 pub fn input(_t: &Theme, status: text_input::Status) -> text_input::Style {
     let (bg, border) = match status {
         text_input::Status::Active => (SUNKEN, HAIRLINE),
@@ -429,6 +436,75 @@ pub fn scroller(_t: &Theme, _status: scrollable::Status) -> scrollable::Style {
         vertical_rail: rail,
         horizontal_rail: rail,
         gap: None,
+    }
+}
+
+/// The document page itself: paper background, a hairline paper-toned
+/// border, and a soft drop shadow so it visually lifts off the dark canvas
+/// behind it, the way a printed sheet would.
+pub fn page(_t: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PAPER)),
+        text_color: Some(INK),
+        border: Border {
+            color: PAPER_BORDER,
+            width: 1.0,
+            radius: 3.0.into(),
+        },
+        shadow: Shadow {
+            color: Color { a: 0.55, ..BASE },
+            offset: Vector::new(0.0, 10.0),
+            blur_radius: 28.0,
+        },
+    }
+}
+
+/// Hairline divider between sections on a document page.
+pub fn page_rule(_t: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PAPER_BORDER)),
+        ..container::Style::default()
+    }
+}
+
+/// Muted background chip for weather / metadata values on a document page.
+pub fn page_chip(_t: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PAPER_RAISED)),
+        border: Border {
+            color: PAPER_BORDER,
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        text_color: Some(INK),
+        ..container::Style::default()
+    }
+}
+
+/// Accent chip for flight-category badges (VFR/MVFR/IFR/LIFR) on a
+/// document page — same accent colours as the rest of the app, just
+/// legible against the paper background.
+pub fn page_accent_chip(accent: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_t| container::Style {
+        background: Some(Background::Color(Color { a: 0.16, ..accent })),
+        border: Border {
+            color: Color { a: 0.55, ..accent },
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        text_color: Some(accent),
+        ..container::Style::default()
+    }
+}
+
+/// Zebra-striping for alternating rows in the nav log table.
+pub fn page_row_alt(_t: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: 0.5,
+            ..PAPER_RAISED
+        })),
+        ..container::Style::default()
     }
 }
 

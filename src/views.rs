@@ -1,14 +1,14 @@
 use iced::alignment::Vertical;
 use iced::widget::{
-    button, checkbox, column, container, progress_bar, row, scrollable, text, text_input, tooltip,
-    Column, Space,
+    button, checkbox, column, container, progress_bar, row, scrollable, svg, text, text_input,
+    tooltip, Column, Space, Svg,
 };
 use iced::{Background, Border, Color, Element, Length, Theme};
 
 use crate::airac::AIRAC_TARGETS;
 use crate::app::{
     LogLine, Message, NoticeKind, Page, Prompt, Tab, TargetScan, Wilco, AIRAC_LOG_ID, APP_VERSION,
-    LOG_ID,
+    DOCUMENT_PAGES, LOG_ID,
 };
 use crate::formats::FORMATS;
 use crate::icons::{self, Icon};
@@ -20,8 +20,6 @@ pub fn root(app: &Wilco) -> Element<'_, Message> {
     row![rail(app), workspace(app)].height(Length::Fill).into()
 }
 
-// ---- left rail -----------------------------------------------------------
-
 fn rail(app: &Wilco) -> Element<'_, Message> {
     let wordmark = column![
         text("W I L C O").size(20).color(style::TEXT),
@@ -32,6 +30,7 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
     let nav = column![
         nav_entry("Flightplans", app.tab == Tab::Flightplans, Tab::Flightplans),
         nav_entry("OFP Briefing", app.tab == Tab::Ofp, Tab::Ofp),
+        nav_entry("OFP Document", app.tab == Tab::Document, Tab::Document),
         nav_entry("AIRAC", app.tab == Tab::Airac, Tab::Airac),
     ]
     .spacing(4);
@@ -106,14 +105,13 @@ fn nav_entry(label: &'static str, selected: bool, tab: Tab) -> Element<'static, 
     .into()
 }
 
-// ---- workspace shell -----------------------------------------------------
-
 fn workspace(app: &Wilco) -> Element<'_, Message> {
     let body: Element<'_, Message> = match app.page {
         Page::Main => match app.tab {
             Tab::Flightplans => flightplans(app),
             Tab::Airac => airac_tab(app),
             Tab::Ofp => ofp_tab(app),
+            Tab::Document => document_tab(app),
         },
         Page::Directories => directories_page(app),
         Page::Help => help_page(),
@@ -127,7 +125,7 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
     if let Some(prompt) = &app.prompt {
         shell = shell.push(prompt_strip(prompt));
     }
-    if app.page == Page::Main && app.tab != Tab::Ofp {
+    if app.page == Page::Main && app.tab != Tab::Ofp && app.tab != Tab::Document {
         shell = shell.push(flight_strip(app));
     }
     shell = shell.push(body);
@@ -289,8 +287,6 @@ fn flight_strip(app: &Wilco) -> Element<'_, Message> {
     .width(Length::Fill)
     .into()
 }
-
-// ---- flightplans tab -----------------------------------------------------
 
 fn flightplans(app: &Wilco) -> Element<'_, Message> {
     let id_field = column![
@@ -458,8 +454,6 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
     .height(Length::Fill)
     .into()
 }
-
-// ---- airac tab -----------------------------------------------------------
 
 fn airac_tab(app: &Wilco) -> Element<'_, Message> {
     let installed = &app.airac_installed;
@@ -704,8 +698,6 @@ fn airac_row<'a>(app: &'a Wilco, name: &'static str, index: usize) -> Element<'a
         .width(Length::Fill)
         .into()
 }
-
-// ---- ofp briefing tab -----------------------------------------------------
 
 fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
     let id_field = column![
@@ -978,6 +970,503 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
     .into()
 }
 
+// Renders the OFP briefing laid out like the pages of the real SimBrief
+// PDF — same shape, same pagination but built natively from the
+// `Briefing` struct already parsed in `ofp.rs`, rather than rendering the
+// PDF file itself. No bundled PDF library, no per-platform binary, and the
+// content is real selectable/themeable text instead of a raster image.
+
+fn document_tab(app: &Wilco) -> Element<'_, Message> {
+    let Some(briefing) = &app.briefing else {
+        return column![
+            eyebrow("ofp document"),
+            container(
+                column![
+                    text("No briefing loaded.").size(13).color(style::MUTED),
+                    button(text("Go load one").size(12))
+                        .style(style::secondary)
+                        .padding(style::pad(6.0, 10.0))
+                        .on_press(Message::Tab(Tab::Ofp)),
+                ]
+                .spacing(10)
+                .align_x(iced::alignment::Horizontal::Center)
+                .width(Length::Fill),
+            )
+            .style(style::strip)
+            .padding(24)
+            .width(Length::Fill),
+        ]
+        .spacing(14)
+        .height(Length::Fill)
+        .into();
+    };
+
+    let page_index = app.document_page.min(DOCUMENT_PAGES - 1);
+    let page_body = match page_index {
+        0 => document_general_page(briefing),
+        1 => document_weights_page(briefing),
+        2 => document_weather_page(briefing),
+        3 => document_profile_page(briefing),
+        _ => document_nav_log_page(briefing),
+    };
+
+    let head = row![
+        eyebrow("ofp document"),
+        Space::new(Length::Fill, Length::Fixed(0.0)),
+        button(text("‹ Prev").size(12))
+            .style(style::secondary)
+            .padding(style::pad(6.0, 12.0))
+            .on_press_maybe((page_index > 0).then(|| Message::DocumentPage(page_index - 1))),
+        text(format!("Page {} of {}", page_index + 1, DOCUMENT_PAGES))
+            .size(12)
+            .font(style::MONO)
+            .color(style::MUTED),
+        button(text("Next ›").size(12))
+            .style(style::secondary)
+            .padding(style::pad(6.0, 12.0))
+            .on_press_maybe(
+                (page_index + 1 < DOCUMENT_PAGES).then(|| Message::DocumentPage(page_index + 1))
+            ),
+    ]
+    .spacing(14)
+    .align_y(Vertical::Center);
+
+    column![
+        head,
+        scrollable(
+            container(
+                container(page_body)
+                    .style(style::page)
+                    .padding(28)
+                    .width(Length::Fixed(620.0))
+                    .height(Length::Fixed(802.0)),
+            )
+            .width(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .padding(style::pad(20.0, 0.0)),
+        )
+        .height(Length::Fill)
+        .style(style::scroller),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+/// Page 1 — general/route: identity, ETD/ETA, dep/arr/altn, runways,
+/// SID/STAR, cruise, cost index, and the full route string.
+fn document_general_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
+    column![
+        column![
+            text("OPERATIONAL FLIGHT PLAN")
+                .size(15)
+                .font(style::MONO)
+                .color(style::INK),
+            row![
+                text(&b.callsign)
+                    .size(24)
+                    .font(style::MONO)
+                    .color(style::INK),
+                Space::new(Length::Fill, Length::Fixed(0.0)),
+                text(&b.date).size(12).color(style::INK_MUTED),
+            ]
+            .align_y(Vertical::Center),
+        ]
+        .spacing(6),
+        page_rule(),
+        row![
+            page_field("aircraft", &b.aircraft),
+            page_field("registration", &b.aircraft_reg),
+            page_field("etd", &b.etd),
+            page_field("eta", &b.eta),
+        ]
+        .spacing(28),
+        page_rule(),
+        row![
+            page_field("dep", &b.dep),
+            page_field("arr", &b.arr),
+            page_field("altn", &b.altn),
+        ]
+        .spacing(28),
+        row![
+            page_field("dep rwy", &b.dep_rwy),
+            page_field("sid", &b.sid),
+            page_field("arr rwy", &b.arr_rwy),
+            page_field("star", &b.star),
+        ]
+        .spacing(28),
+        page_rule(),
+        row![
+            page_field("cruise", &b.cruise),
+            page_field("mach", &b.cruise_mach),
+            page_field("tas", &b.cruise_tas),
+            page_field("cost index", &b.cost_index),
+        ]
+        .spacing(28),
+        page_rule(),
+        column![
+            page_title("route"),
+            text(&b.route).size(13).font(style::MONO).color(style::INK),
+        ]
+        .spacing(6),
+    ]
+    .spacing(18)
+    .into()
+}
+
+/// Page 2 — weights & fuel: ZFW/TOW/LDW (est + max), OEW/payload/cargo/pax,
+/// the full fuel breakdown, and the block/ramp total.
+fn document_weights_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
+    column![
+        text("WEIGHTS & FUEL")
+            .size(15)
+            .font(style::MONO)
+            .color(style::INK),
+        page_rule(),
+        column![
+            page_title("weights"),
+            row![page_field("zfw", &b.zfw), page_field("max zfw", &b.max_zfw)].spacing(28),
+            row![page_field("tow", &b.tow), page_field("max tow", &b.max_tow)].spacing(28),
+            row![
+                page_field("ldw", &b.est_ldw),
+                page_field("max ldw", &b.max_ldw),
+            ]
+            .spacing(28),
+            row![
+                page_field("oew", &b.oew),
+                page_field("payload", &b.payload),
+                page_field("cargo", &b.cargo),
+                page_field("pax", &b.pax),
+            ]
+            .spacing(28),
+        ]
+        .spacing(12),
+        page_rule(),
+        column![
+            page_title("fuel"),
+            row![
+                page_field("taxi", &b.fuel_taxi),
+                page_field("trip", &b.fuel_trip),
+                page_field("contingency", &b.fuel_contingency),
+            ]
+            .spacing(28),
+            row![
+                page_field("alternate", &b.fuel_alternate),
+                page_field("reserve", &b.fuel_reserve),
+                page_field("extra", &b.fuel_extra),
+            ]
+            .spacing(28),
+            row![
+                page_field("takeoff", &b.fuel_takeoff),
+                page_field("landing", &b.fuel_landing),
+            ]
+            .spacing(28),
+        ]
+        .spacing(12),
+        page_rule(),
+        row![
+            page_title("block / ramp"),
+            Space::new(Length::Fill, Length::Fixed(0.0)),
+            text(&b.block_fuel)
+                .size(20)
+                .font(style::MONO)
+                .color(style::INK),
+        ]
+        .align_y(Vertical::Center),
+    ]
+    .spacing(18)
+    .into()
+}
+
+/// Page 3 — weather: dep METAR, arr METAR + TAF, altn METAR, each with the
+/// decoded chips already built in `ofp::decode` / `ofp::WxCard`.
+fn document_weather_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
+    column![
+        text("WEATHER").size(15).font(style::MONO).color(style::INK),
+        page_rule(),
+        document_weather_group("dep", &b.dep, &[("metar", b.metar_dep.as_str())]),
+        page_rule(),
+        document_weather_group(
+            "arr",
+            &b.arr,
+            &[("metar", b.metar_arr.as_str()), ("taf", b.taf_arr.as_str())],
+        ),
+        page_rule(),
+        document_weather_group("altn", &b.altn, &[("metar", b.metar_altn.as_str())]),
+    ]
+    .spacing(16)
+    .into()
+}
+
+fn document_weather_group<'a>(
+    role: &str,
+    icao: &'a str,
+    groups: &[(&'static str, &'a str)],
+) -> Element<'a, Message> {
+    let mut body = column![row![
+        text(role.to_uppercase()).size(11).color(style::INK_MUTED),
+        text(icao).size(15).font(style::MONO).color(style::INK),
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center)]
+    .spacing(10);
+
+    for &(kind, raw) in groups {
+        if raw.trim().is_empty() || raw == "—" {
+            continue;
+        }
+
+        body = body.push(
+            column![
+                text(kind.to_uppercase()).size(10).color(style::INK_FAINT),
+                text(raw).size(12).font(style::MONO).color(style::INK),
+            ]
+            .spacing(3),
+        );
+
+        if let Some(card) = crate::ofp::decode(raw) {
+            let mut chips = row![].spacing(8);
+            if let Some(category) = card.category {
+                chips = chips.push(document_accent_chip(
+                    category.label().to_string(),
+                    category.colour(),
+                ));
+            }
+            if let Some((dir, speed)) = &card.wind {
+                chips = chips.push(document_chip(format!("{dir} / {speed}")));
+            }
+            if card.cavok {
+                chips = chips.push(document_chip("CAVOK".to_string()));
+            } else if let Some(vis) = &card.visibility {
+                chips = chips.push(document_chip(vis.clone()));
+            }
+            if !card.sky.is_empty() {
+                let sky = card
+                    .sky
+                    .iter()
+                    .map(|l| match l.height_ft {
+                        Some(h) => format!("{} {h}ft", l.cover),
+                        None => l.cover.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                chips = chips.push(document_chip(sky));
+            }
+            if let Some((t, d)) = card.temp_dewpoint {
+                chips = chips.push(document_chip(format!("{t}°C / {d}°C")));
+            }
+            if let Some(qnh) = &card.altimeter {
+                chips = chips.push(document_chip(qnh.clone()));
+            }
+            body = body.push(chips);
+        }
+    }
+
+    body.into()
+}
+
+/// Page 4 — vertical profile: altitude vs. cumulative distance, rendered
+/// as inline SVG from the navlog SimBrief provides (see
+/// `ofp::vertical_profile_svg`). Falls back to a plain message if the OFP
+/// has no navlog fixes with altitude data — e.g. Detailed Navlog wasn't
+/// enabled when the plan was generated.
+fn document_profile_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
+    let width = 560.0_f32;
+    let height = 250.0_f32;
+
+    let chart: Element<'_, Message> = match crate::ofp::vertical_profile_svg(
+        &b.navlog,
+        width,
+        height,
+        style::INK,
+        style::INK_MUTED,
+        style::PAPER_BORDER,
+    ) {
+        Some(markup) => Svg::new(svg::Handle::from_memory(markup.into_bytes()))
+            .width(Length::Fixed(width))
+            .height(Length::Fixed(height))
+            .into(),
+        None => container(
+            text("Not enough navlog data to draw a profile.")
+                .size(12)
+                .color(style::INK_MUTED),
+        )
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
+        .padding(style::pad(110.0, 20.0))
+        .align_x(iced::alignment::Horizontal::Center)
+        .into(),
+    };
+
+    column![
+        text("VERTICAL PROFILE")
+            .size(15)
+            .font(style::MONO)
+            .color(style::INK),
+        page_rule(),
+        container(chart)
+            .width(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center),
+        page_rule(),
+        row![
+            page_field_owned("waypoints", b.navlog.len().to_string()),
+            page_field("cruise", &b.cruise),
+            page_field("total distance", &b.distance_nm),
+        ]
+        .spacing(28),
+    ]
+    .spacing(18)
+    .into()
+}
+
+/// Page 5 — nav log: every waypoint from SimBrief's navlog with the
+/// altitude planned when crossing it. Unlike the other document pages,
+/// this one's row count is unbounded (long routes can have dozens of
+/// fixes), so it fills the remaining page height and scrolls internally
+/// rather than risking overflow past the page's fixed 802px height.
+fn document_nav_log_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
+    if b.navlog.is_empty() {
+        return column![
+            text("NAV LOG").size(15).font(style::MONO).color(style::INK),
+            page_rule(),
+            text(
+                "No navlog data in this OFP. Enable Detailed Navlog in SimBrief \
+                  and reload the briefing."
+            )
+            .size(12)
+            .color(style::INK_MUTED),
+        ]
+        .spacing(14)
+        .into();
+    }
+
+    let header = row![
+        text("WAYPOINT")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(90.0)),
+        text("STAGE")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(70.0)),
+        text("DIST NM")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(70.0)),
+        text("ALTITUDE").size(10).color(style::INK_FAINT),
+    ]
+    .spacing(8);
+
+    let mut rows = Column::new().spacing(2);
+    for (index, fix) in b.navlog.iter().enumerate() {
+        rows = rows.push(nav_log_row(fix, index));
+    }
+
+    column![
+        text("NAV LOG").size(15).font(style::MONO).color(style::INK),
+        page_rule(),
+        header,
+        scrollable(rows).height(Length::Fill).style(style::scroller),
+    ]
+    .spacing(10)
+    .height(Length::Fill)
+    .into()
+}
+
+fn nav_log_row(fix: &crate::ofp::NavlogFix, index: usize) -> Element<'static, Message> {
+    let distance = format!("{:.0}", fix.distance_from_origin_nm);
+    let stage = if fix.stage.trim().is_empty() {
+        "—".to_string()
+    } else {
+        fix.stage.clone()
+    };
+
+    let body = row![
+        text(fix.ident.clone())
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK)
+            .width(Length::Fixed(90.0)),
+        text(stage)
+            .size(11)
+            .color(style::INK_MUTED)
+            .width(Length::Fixed(70.0)),
+        text(distance)
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK)
+            .width(Length::Fixed(70.0)),
+        text(fix.altitude_label())
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    container(body)
+        .style(if index % 2 == 0 {
+            style::page_row_alt
+        } else {
+            style::row_odd
+        })
+        .padding(style::pad(4.0, 4.0))
+        .width(Length::Fill)
+        .into()
+}
+
+fn document_chip(label: String) -> Element<'static, Message> {
+    container(text(label).size(11).font(style::MONO).color(style::INK))
+        .style(style::page_chip)
+        .padding(style::pad(3.0, 7.0))
+        .into()
+}
+
+fn document_accent_chip(label: String, colour: Color) -> Element<'static, Message> {
+    container(text(label).size(11).font(style::MONO).color(colour))
+        .style(style::page_accent_chip(colour))
+        .padding(style::pad(3.0, 7.0))
+        .into()
+}
+
+fn page_title(label: &str) -> Element<'static, Message> {
+    text(label.to_uppercase())
+        .size(10)
+        .font(style::MONO)
+        .color(style::INK_MUTED)
+        .into()
+}
+
+fn page_rule() -> Element<'static, Message> {
+    container(Space::new(Length::Fill, Length::Fixed(1.0)))
+        .style(style::page_rule)
+        .width(Length::Fill)
+        .into()
+}
+
+fn page_field<'a>(label: &str, value: &'a str) -> Element<'a, Message> {
+    column![
+        page_title(label),
+        text(value).size(13).font(style::MONO).color(style::INK),
+    ]
+    .spacing(3)
+    .into()
+}
+
+/// Same as `page_field`, but for a freshly-computed `String` rather than
+/// one borrowed from the `Briefing` — e.g. `b.navlog.len().to_string()`.
+/// A plain `&str` can't be used there: the temporary `String` would be
+/// dropped at the end of the statement while the returned `Element` still
+/// held a reference into it. Taking the `String` by value sidesteps that.
+fn page_field_owned(label: &str, value: String) -> Element<'static, Message> {
+    column![
+        page_title(label),
+        text(value).size(13).font(style::MONO).color(style::INK),
+    ]
+    .spacing(3)
+    .into()
+}
+
 /// An icon, an eyebrow label, the value in mono, and an optional muted
 /// second line (a name, a "max ..." note, a secondary unit).
 fn icon_field<'a>(
@@ -1125,8 +1614,6 @@ fn hline(width: f32) -> Element<'static, Message> {
         .into()
 }
 
-// ---- directories page ----------------------------------------------------
-
 fn directories_page(app: &Wilco) -> Element<'_, Message> {
     let head = row![
         button(text("Back").size(13))
@@ -1239,8 +1726,6 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
     .into()
 }
 
-// ---- help and license ----------------------------------------------------
-
 fn help_page() -> Element<'static, Message> {
     let block = |title: &'static str, lines: Vec<&'static str>| {
         let mut items = Column::new().spacing(6);
@@ -1311,8 +1796,6 @@ fn page_head(title: &'static str) -> Element<'static, Message> {
     .align_y(Vertical::Center)
     .into()
 }
-
-// ---- shared pieces -------------------------------------------------------
 
 fn panel<'a>(title: &str, body: Element<'a, Message>) -> Element<'a, Message> {
     container(column![eyebrow(title), body].spacing(12))

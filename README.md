@@ -7,13 +7,17 @@ WILCO is a small desktop app for X-Plane pilots that pulls your SimBrief flightp
     <td><img src="docs/images/s01.png" alt="WILCO Flightplans tab" width="400"></td>
     <td><img src="docs/images/s02.png" alt="WILCO OFP Briefing tab" width="400"></td>
   </tr>
+  <tr>
+    <td><img src="docs/images/s03.png" alt="WILCO OFP Document tab, general and route page" width="400"></td>
+    <td><img src="docs/images/s04.png" alt="WILCO OFP Document tab, vertical profile page" width="400"></td>
+  </tr>
 </table>
 
 Just unzip it and run it, no setup or install wizard involved.
 
 ## Why this exists
 
-Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft or addon wants, make sure your nav data is still current, and read through the OFP for route, fuel, and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places depending on what you're doing. WILCO does those three things from one window instead of switching between SimBrief's website, your file manager, and a PDF reader.
+Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft or addon wants, make sure your nav data is still current, and read through the OFP for route, fuel, and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places depending on what you're doing. WILCO does those things from one window instead of switching between SimBrief's website, your file manager, and a PDF reader.
 
 Runs natively on Windows, macOS, and Linux. WILCO is built in Rust and ships as a native binary for all three, and it's open source, so you can see exactly what it's doing with your files or build it yourself.
 
@@ -46,7 +50,7 @@ Enter that number into WILCO once, and it'll remember it.
 
 ---
 
-## The three tabs
+## The four tabs
 
 ### Flightplans
 
@@ -61,6 +65,16 @@ Point WILCO at the folder where your Navigraph AIRAC ZIP downloads land, then en
 ### OFP Briefing
 
 A clean, readable one-page summary of your whole flight (route, fuel, weights, and weather) without needing to open the full SimBrief PDF.
+
+### OFP Document
+
+A native, paginated version of the OFP, laid out like the real SimBrief pages instead of one long scroll. Flip through it with Prev/Next the way you'd flip through a paper flight plan:
+
+1. **General & route** — callsign, aircraft, ETD/ETA, dep/arr/altn, runways, SID/STAR, cruise, cost index, full route string.
+2. **Weights & fuel** — ZFW/TOW/LDW, OEW/payload/cargo/pax, the full fuel breakdown, block/ramp total.
+3. **Weather** — dep/arr/altn METAR and TAF, decoded into plain-English wind, visibility, ceiling, and category chips.
+4. **Vertical profile** — a climb/cruise/descent chart built from SimBrief's navlog, with every waypoint marked and top-of-climb/top-of-descent called out.
+5. **Nav log** — every waypoint on the route with the altitude you should be at when you cross it.
 
 ---
 
