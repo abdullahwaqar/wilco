@@ -12,7 +12,7 @@ use crate::simbrief::{self, Ofp};
 use crate::style;
 use crate::views;
 
-pub const APP_VERSION: &str = "1.0.4";
+pub const APP_VERSION: &str = "1.0.6";
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);
 const ERROR_THROTTLE: Duration = Duration::from_secs(300);
 const MAX_LOG_LINES: usize = 600;
@@ -1016,7 +1016,7 @@ impl Wilco {
                     LogKind::Info,
                     format!(
                         "Cleanup finished: {} removed, {} errors.",
-                        report.deleted, report.errors
+                        report.deleted, report.error
                     ),
                 ));
                 Task::batch(tasks)
