@@ -28,7 +28,7 @@ Runs natively on Windows, macOS, and Linux. WILCO is built in Rust and ships as 
 Grab the latest version from the [Releases page](https://github.com/abdullahwaqar/wilco/releases).
 
 - **Windows**: download the `.zip`, unzip it, run `wilco.exe`.
-- **macOS**: download the `.tar.gz` (`macos-arm64` for Apple Silicon, `macos-x86_64` for Intel Macs), extract it, run `wilco`.
+- **macOS**: download the `.tar.gz` (`macos-arm64` for Apple Silicon), extract it, run `wilco`.
 - **Linux**: download the `.tar.gz`, extract it, run `wilco`.
 
 That's it. No installation wizard, the app runs straight from the unzipped folder.
@@ -64,7 +64,7 @@ Point WILCO at the folder where your Navigraph AIRAC ZIP downloads land, then en
 
 ### OFP Briefing
 
-A clean, readable one-page summary of your whole flight (route, fuel, weights, and weather) without needing to open the full SimBrief PDF.
+A clean, readable one-page summary of your whole flight (route, fuel, weights, weather, and runway analysis) without needing to open the full SimBrief PDF.
 
 ### OFP Document
 
@@ -75,6 +75,7 @@ A native, paginated version of the OFP, laid out like the real SimBrief pages in
 3. **Weather** — dep/arr/altn METAR and TAF, decoded into plain-English wind, visibility, ceiling, and category chips.
 4. **Vertical profile** — a climb/cruise/descent chart built from SimBrief's navlog, with every waypoint marked and top-of-climb/top-of-descent called out.
 5. **Nav log** — every waypoint on the route with the altitude you should be at when you cross it.
+6. **Runway analysis** — the planned runway and configuration for both takeoff and landing (flaps, thrust/flex, V-speeds, limiting weight), plus every runway SimBrief's performance engine evaluated, with length, magnetic course, ILS frequency, and max weight for each.
 
 ---
 

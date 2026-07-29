@@ -157,8 +157,6 @@ impl AiracTarget {
     }
 }
 
-// ---- number parsing ------------------------------------------------------
-
 fn cycle_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(\d{4})").unwrap())
@@ -193,8 +191,6 @@ pub fn parse_revision(text: &str) -> Option<u32> {
         .parse::<u32>()
         .ok()
 }
-
-// ---- installed cycle detection -------------------------------------------
 
 #[derive(Debug, Clone, Default)]
 pub struct Probe {
@@ -325,8 +321,6 @@ fn json_to_string(value: &serde_json::Value) -> String {
     }
 }
 
-// ---- cycle comparison ----------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CycleState {
     Unknown,
@@ -378,8 +372,6 @@ pub fn compare(
         CycleState::Ahead
     }
 }
-
-// ---- archive discovery ---------------------------------------------------
 
 /// Port of `find_airac_zip` plus `pick_latest_cycle_zip`.
 pub fn find_zip(source_dir: &Path, hint: &AiracTarget) -> Option<PathBuf> {
@@ -444,8 +436,6 @@ pub fn zip_cycle(path: &Path) -> Option<u32> {
         .parse::<u32>()
         .ok()
 }
-
-// ---- install -------------------------------------------------------------
 
 /// Port of `extract_airac_zip`: unpack to a temp dir, work out which subtree is
 /// the payload, then merge it into the target.

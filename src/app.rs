@@ -1,5 +1,3 @@
-//! Application state and behaviour.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -14,7 +12,7 @@ use crate::simbrief::{self, Ofp};
 use crate::style;
 use crate::views;
 
-pub const APP_VERSION: &str = "1.0.5";
+pub const APP_VERSION: &str = "1.0.4";
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);
 const ERROR_THROTTLE: Duration = Duration::from_secs(300);
 const MAX_LOG_LINES: usize = 600;
@@ -24,9 +22,9 @@ pub const AIRAC_LOG_ID: &str = "airac-log";
 
 /// Number of pages in the native OFP document view. Kept as a constant
 /// rather than derived from the briefing, since the page split (general,
-/// weights/fuel, weather, vertical profile, nav log) is fixed regardless
-/// of what SimBrief returns.
-pub const DOCUMENT_PAGES: usize = 5;
+/// weights/fuel, weather, vertical profile, nav log, runway analysis) is
+/// fixed regardless of what SimBrief returns.
+pub const DOCUMENT_PAGES: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {

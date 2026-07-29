@@ -32,7 +32,6 @@ pub const LAMP_OFF: Color = rgb!(0x4a, 0x55, 0x63);
 
 pub const MONO: Font = Font::DEFAULT;
 
-// ---- document page tokens --------------------------------------------
 // The native OFP document view is deliberately paper-toned rather than
 // matching the avionics-panel dark theme above: it is meant to read as
 // "this is a page," floating on the dark canvas, not as another panel.

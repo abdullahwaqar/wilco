@@ -76,46 +76,12 @@ pub struct Briefing {
     /// Navlog wasn't enabled when the OFP was generated) — the profile
     /// view degrades to "not enough data" rather than guessing.
     pub navlog: Vec<NavlogFix>,
-}
 
-/// A single waypoint from SimBrief's navlog, trimmed to what the vertical
-/// profile needs. Field paths (`navlog.fix[].ident/altitude_feet/distance/
-/// stage/is_sid_star`) match the schema documented by Microsoft's MSFS
-/// avionics mirror (`SimbriefNavlogFix`), which independently corroborates
-/// the same shape this module already assumed for other OFP fields — but
-/// it's still community documentation of a third party's API, not verified
-/// against a live payload in this session. Every field degrades quietly
-/// (missing altitude just excludes that fix from the profile line) rather
-/// than guessing at a value.
-#[derive(Debug, Clone, Default)]
-pub struct NavlogFix {
-    pub ident: String,
-    pub is_sid_star: bool,
-    pub stage: String,
-    pub altitude_ft: Option<f64>,
-    /// Running total distance from the origin, in NM. SimBrief reports
-    /// `distance` as the length of that one leg, not a cumulative value —
-    /// this field is the cumulative sum, computed once here so the profile
-    /// renderer doesn't have to.
-    pub distance_from_origin_nm: f64,
-}
-
-impl NavlogFix {
-    /// Formats the altitude the same way `Briefing::cruise` already does,
-    /// so the nav log table and the rest of the document read consistently.
-    pub fn altitude_label(&self) -> String {
-        match self.altitude_ft {
-            Some(alt) => {
-                let alt = alt.round() as i64;
-                if alt >= 1000 {
-                    format!("FL{}", (alt as f64 / 100.0).round() as i64)
-                } else {
-                    format!("FL{alt}")
-                }
-            }
-            None => DASH.to_string(),
-        }
-    }
+    /// Takeoff & Landing Report — the planned runway/config for each
+    /// phase plus every runway SimBrief's performance engine evaluated.
+    /// `None` if the OFP has no TLR at all (the "Runway Analysis" option
+    /// wasn't enabled when it was generated).
+    pub tlr: Option<TlrReport>,
 }
 
 const DASH: &str = "—";
@@ -323,39 +289,9 @@ pub fn parse(json: &Value) -> Briefing {
     b.metar_altn = field(weather, "alt_metar").unwrap_or_else(|| DASH.to_string());
 
     b.navlog = parse_navlog(json);
+    b.tlr = parse_tlr(json);
 
     b
-}
-
-/// Reads `navlog.fix[]`, if present, into a flat list with a running
-/// cumulative distance. Returns an empty Vec — not an error — if the key
-/// is missing or isn't an array, since "no navlog" is an expected, valid
-/// state (e.g. Detailed Navlog wasn't enabled for this OFP).
-fn parse_navlog(json: &Value) -> Vec<NavlogFix> {
-    let Some(fixes) = json
-        .get("navlog")
-        .and_then(|navlog| navlog.get("fix"))
-        .and_then(|fix| fix.as_array())
-    else {
-        return Vec::new();
-    };
-
-    let mut running_distance = 0.0;
-    let mut out = Vec::with_capacity(fixes.len());
-    for fix in fixes {
-        let leg_distance = numeric_field(fix, "distance").unwrap_or(0.0);
-        running_distance += leg_distance;
-        out.push(NavlogFix {
-            ident: field(fix, "ident").unwrap_or_else(|| DASH.to_string()),
-            is_sid_star: field(fix, "is_sid_star")
-                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                .unwrap_or(false),
-            stage: field(fix, "stage").unwrap_or_default(),
-            altitude_ft: numeric_field(fix, "altitude_feet"),
-            distance_from_origin_nm: running_distance,
-        });
-    }
-    out
 }
 
 fn year_of(epoch_seconds: i64) -> i32 {
@@ -594,6 +530,254 @@ fn flight_category(card: &WxCard) -> FlightCategory {
     }
 }
 
+/// A single waypoint from SimBrief's navlog, trimmed to what the vertical
+/// profile needs. Field paths (`navlog.fix[].ident/altitude_feet/distance/
+/// stage/is_sid_star`) match the schema documented by Microsoft's MSFS
+/// avionics mirror (`SimbriefNavlogFix`), which independently corroborates
+/// the same shape this module already assumed for other OFP fields — but
+/// it's still community documentation of a third party's API, not verified
+/// against a live payload in this session. Every field degrades quietly
+/// (missing altitude just excludes that fix from the profile line) rather
+/// than guessing at a value.
+#[derive(Debug, Clone, Default)]
+pub struct NavlogFix {
+    pub ident: String,
+    pub is_sid_star: bool,
+    pub stage: String,
+    pub altitude_ft: Option<f64>,
+    /// Running total distance from the origin, in NM. SimBrief reports
+    /// `distance` as the length of that one leg, not a cumulative value —
+    /// this field is the cumulative sum, computed once here so the profile
+    /// renderer doesn't have to.
+    pub distance_from_origin_nm: f64,
+}
+
+impl NavlogFix {
+    /// Formats the altitude the same way `Briefing::cruise` already does,
+    /// so the nav log table and the rest of the document read consistently.
+    pub fn altitude_label(&self) -> String {
+        match self.altitude_ft {
+            Some(alt) => {
+                let alt = alt.round() as i64;
+                if alt >= 1000 {
+                    format!("FL{}", (alt as f64 / 100.0).round() as i64)
+                } else {
+                    format!("FL{alt}")
+                }
+            }
+            None => DASH.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TlrRunway {
+    pub ident: String,
+    pub length_ft: Option<u32>,
+    /// The magnetic course SimBrief reports for this runway direction
+    /// read directly from the OFP, not derived from the runway number.
+    pub magnetic_course: Option<u16>,
+    pub ils_frequency: Option<String>,
+    /// Takeoff: the performance-limited max weight for this runway/config.
+    /// Landing: max weight on a dry runway (`max_weight_dry`).
+    pub max_weight: Option<u32>,
+    /// Landing only: max weight on a wet runway.
+    pub max_weight_wet: Option<u32>,
+    /// Takeoff only.
+    pub flap_setting: Option<String>,
+    /// Takeoff only.
+    pub thrust_setting: Option<String>,
+    pub flex_temperature: Option<i32>,
+    pub speeds_v1: Option<u16>,
+    pub speeds_vr: Option<u16>,
+    pub speeds_v2: Option<u16>,
+    pub limit_code: Option<String>,
+}
+
+/// `tlr.takeoff.conditions` or `tlr.landing.conditions` — the airport,
+/// planned runway/weight, and weather this phase's calculation used.
+#[derive(Debug, Clone, Default)]
+pub struct TlrConditions {
+    pub airport_icao: String,
+    pub planned_runway: String,
+    pub planned_weight: Option<u32>,
+    pub wind_direction: Option<u16>,
+    pub wind_speed: Option<u16>,
+    pub temperature: Option<f64>,
+    pub altimeter: Option<String>,
+    pub surface_condition: String,
+    /// Landing only.
+    pub flap_setting: Option<String>,
+}
+
+/// `tlr.landing.distance_dry` / `distance_wet` — landing distance for the
+/// planned weight and flap setting, at that specific surface condition.
+#[derive(Debug, Clone, Default)]
+pub struct TlrLandingDistance {
+    pub speeds_vref: Option<u16>,
+    pub actual_distance: Option<u32>,
+    pub factored_distance: Option<u32>,
+}
+
+/// One phase of the TLR (takeoff or landing).
+#[derive(Debug, Clone, Default)]
+pub struct TlrPhase {
+    pub conditions: TlrConditions,
+    pub runways: Vec<TlrRunway>,
+    /// Landing only.
+    pub distance_dry: Option<TlrLandingDistance>,
+    /// Landing only.
+    pub distance_wet: Option<TlrLandingDistance>,
+}
+
+impl TlrPhase {
+    /// The runway entry matching `conditions.planned_runway`, if SimBrief's
+    /// runway list happens to include it (it always should, in practice).
+    pub fn planned_runway(&self) -> Option<&TlrRunway> {
+        self.runways
+            .iter()
+            .find(|r| r.ident == self.conditions.planned_runway)
+    }
+
+    /// Whichever distance block matches `conditions.surface_condition`,
+    /// falling back to the dry block if the condition string doesn't
+    /// match either "dry" or "wet" exactly.
+    pub fn matching_distance(&self) -> Option<&TlrLandingDistance> {
+        if self
+            .conditions
+            .surface_condition
+            .eq_ignore_ascii_case("wet")
+        {
+            self.distance_wet.as_ref().or(self.distance_dry.as_ref())
+        } else {
+            self.distance_dry.as_ref().or(self.distance_wet.as_ref())
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TlrReport {
+    /// `None` if SimBrief's response had a `tlr` object but no `takeoff`
+    /// key inside it — degrades quietly rather than discarding the whole
+    /// report over one missing phase.
+    pub takeoff: Option<TlrPhase>,
+    pub landing: Option<TlrPhase>,
+}
+
+/// Reads the `tlr` object, if present. Returns `None` only if the key is
+/// missing entirely or neither phase parsed — e.g. Runway Analysis wasn't
+/// enabled when the OFP was generated.
+pub fn parse_tlr(json: &Value) -> Option<TlrReport> {
+    let tlr = json.get("tlr")?;
+    let takeoff = tlr.get("takeoff").map(parse_tlr_phase);
+    let landing = tlr.get("landing").map(parse_tlr_phase);
+    if takeoff.is_none() && landing.is_none() {
+        return None;
+    }
+    Some(TlrReport { takeoff, landing })
+}
+
+fn parse_tlr_phase(section: &Value) -> TlrPhase {
+    let conditions_json = section.get("conditions");
+    let conditions = TlrConditions {
+        airport_icao: conditions_json
+            .and_then(|c| field(c, "airport_icao"))
+            .unwrap_or_else(|| DASH.to_string()),
+        planned_runway: conditions_json
+            .and_then(|c| field(c, "planned_runway"))
+            .unwrap_or_else(|| DASH.to_string()),
+        planned_weight: conditions_json
+            .and_then(|c| numeric_field(c, "planned_weight"))
+            .map(|v| v as u32),
+        wind_direction: conditions_json
+            .and_then(|c| numeric_field(c, "wind_direction"))
+            .map(|v| v as u16),
+        wind_speed: conditions_json
+            .and_then(|c| numeric_field(c, "wind_speed"))
+            .map(|v| v as u16),
+        temperature: conditions_json.and_then(|c| numeric_field(c, "temperature")),
+        altimeter: conditions_json.and_then(|c| field(c, "altimeter")),
+        surface_condition: conditions_json
+            .and_then(|c| field(c, "surface_condition"))
+            .unwrap_or_else(|| DASH.to_string()),
+        flap_setting: conditions_json.and_then(|c| field(c, "flap_setting")),
+    };
+
+    let runways = section
+        .get("runway")
+        .and_then(|r| r.as_array())
+        .map(|list| list.iter().map(parse_tlr_runway).collect())
+        .unwrap_or_default();
+
+    let distance_dry = section.get("distance_dry").map(parse_tlr_distance);
+    let distance_wet = section.get("distance_wet").map(parse_tlr_distance);
+
+    TlrPhase {
+        conditions,
+        runways,
+        distance_dry,
+        distance_wet,
+    }
+}
+
+fn parse_tlr_runway(v: &Value) -> TlrRunway {
+    TlrRunway {
+        ident: field(v, "identifier").unwrap_or_else(|| DASH.to_string()),
+        length_ft: numeric_field(v, "length").map(|n| n as u32),
+        magnetic_course: numeric_field(v, "magnetic_course").map(|n| n as u16),
+        ils_frequency: field(v, "ils_frequency"),
+        max_weight: numeric_field(v, "max_weight")
+            .or_else(|| numeric_field(v, "max_weight_dry"))
+            .map(|n| n as u32),
+        max_weight_wet: numeric_field(v, "max_weight_wet").map(|n| n as u32),
+        flap_setting: field(v, "flap_setting"),
+        thrust_setting: field(v, "thrust_setting"),
+        flex_temperature: numeric_field(v, "flex_temperature").map(|n| n as i32),
+        speeds_v1: numeric_field(v, "speeds_v1").map(|n| n as u16),
+        speeds_vr: numeric_field(v, "speeds_vr").map(|n| n as u16),
+        speeds_v2: numeric_field(v, "speeds_v2").map(|n| n as u16),
+        limit_code: field(v, "limit_code"),
+    }
+}
+
+fn parse_tlr_distance(v: &Value) -> TlrLandingDistance {
+    TlrLandingDistance {
+        speeds_vref: numeric_field(v, "speeds_vref").map(|n| n as u16),
+        actual_distance: numeric_field(v, "actual_distance").map(|n| n as u32),
+        factored_distance: numeric_field(v, "factored_distance").map(|n| n as u32),
+    }
+}
+
+/// Reads `navlog.fix[]`, if present, into a flat list with a running
+/// cumulative distance. Returns an empty Vec — not an error — if the key
+/// is missing or isn't an array, since "no navlog" is an expected, valid
+/// state (e.g. Detailed Navlog wasn't enabled for this OFP).
+fn parse_navlog(json: &Value) -> Vec<NavlogFix> {
+    let Some(fixes) = json
+        .get("navlog")
+        .and_then(|navlog| navlog.get("fix"))
+        .and_then(|fix| fix.as_array())
+    else {
+        return Vec::new();
+    };
+
+    let mut running_distance = 0.0;
+    let mut out = Vec::with_capacity(fixes.len());
+    for fix in fixes {
+        let leg_distance = numeric_field(fix, "distance").unwrap_or(0.0);
+        running_distance += leg_distance;
+        out.push(NavlogFix {
+            ident: field(fix, "ident").unwrap_or_else(|| DASH.to_string()),
+            is_sid_star: field(fix, "is_sid_star")
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false),
+            stage: field(fix, "stage").unwrap_or_default(),
+            altitude_ft: numeric_field(fix, "altitude_feet"),
+            distance_from_origin_nm: running_distance,
+        });
+    }
+    out
+}
 fn to_hex(colour: iced::Color) -> String {
     format!(
         "#{:02x}{:02x}{:02x}",
