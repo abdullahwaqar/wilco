@@ -1016,7 +1016,7 @@ impl Wilco {
                     LogKind::Info,
                     format!(
                         "Cleanup finished: {} removed, {} errors.",
-                        report.deleted, report.error
+                        report.deleted, report.errors
                     ),
                 ));
                 Task::batch(tasks)
