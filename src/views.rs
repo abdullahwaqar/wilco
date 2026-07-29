@@ -950,28 +950,32 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
         .into(),
     );
 
+    let mut sections = column![
+        flight_info,
+        route_panel,
+        weights_panel,
+        fuel_panel,
+        weather_panel
+    ]
+    .spacing(12);
+    if let Some(runway_panel) = runway_analysis_panel(briefing) {
+        sections = sections.push(runway_panel);
+    }
+
     column![
         head,
-        scrollable(
-            column![
-                flight_info,
-                route_panel,
-                weights_panel,
-                fuel_panel,
-                weather_panel
-            ]
-            .spacing(12)
-        )
-        .height(Length::Fill)
-        .style(style::scroller),
+        scrollable(sections)
+            .height(Length::Fill)
+            .style(style::scroller),
     ]
     .spacing(14)
     .height(Length::Fill)
     .into()
 }
 
+//
 // Renders the OFP briefing laid out like the pages of the real SimBrief
-// PDF — same shape, same pagination but built natively from the
+// PDF — same shape, same pagination — but built natively from the
 // `Briefing` struct already parsed in `ofp.rs`, rather than rendering the
 // PDF file itself. No bundled PDF library, no per-platform binary, and the
 // content is real selectable/themeable text instead of a raster image.
@@ -1007,7 +1011,8 @@ fn document_tab(app: &Wilco) -> Element<'_, Message> {
         1 => document_weights_page(briefing),
         2 => document_weather_page(briefing),
         3 => document_profile_page(briefing),
-        _ => document_nav_log_page(briefing),
+        4 => document_nav_log_page(briefing),
+        _ => document_runway_page(briefing),
     };
 
     let head = row![
@@ -1415,6 +1420,163 @@ fn nav_log_row(fix: &crate::ofp::NavlogFix, index: usize) -> Element<'static, Me
         .into()
 }
 
+/// Page 6 — runway analysis: the planned runway/config for takeoff and
+/// landing, and every runway SimBrief's TLR evaluated, with ILS frequency
+/// and a heading derived from the runway identifier. See
+/// `ofp::parse_tlr` for how this is sourced.
+fn document_runway_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
+    let Some(tlr) = &b.tlr else {
+        return column![
+            text("RUNWAY ANALYSIS")
+                .size(15)
+                .font(style::MONO)
+                .color(style::INK),
+            page_rule(),
+            text(
+                "No TLR data in this OFP. Enable Runway Analysis in SimBrief \
+                 and reload the briefing."
+            )
+            .size(12)
+            .color(style::INK_MUTED),
+        ]
+        .spacing(14)
+        .into();
+    };
+
+    let body = column![
+        document_tlr_phase("takeoff", tlr.takeoff.as_ref()),
+        page_rule(),
+        document_tlr_phase("landing", tlr.landing.as_ref()),
+    ]
+    .spacing(14);
+
+    column![
+        text("RUNWAY ANALYSIS")
+            .size(15)
+            .font(style::MONO)
+            .color(style::INK),
+        page_rule(),
+        scrollable(body).height(Length::Fill).style(style::scroller),
+    ]
+    .spacing(10)
+    .height(Length::Fill)
+    .into()
+}
+
+fn document_tlr_phase<'a>(
+    label: &str,
+    phase: Option<&'a crate::ofp::TlrPhase>,
+) -> Element<'a, Message> {
+    let Some(phase) = phase else {
+        return column![
+            page_title(label),
+            text("No data for this phase.")
+                .size(12)
+                .color(style::INK_MUTED),
+        ]
+        .spacing(6)
+        .into();
+    };
+
+    let planned_runway = phase.planned_runway();
+    let summary = row![
+        page_field("planned rwy", &phase.conditions.planned_runway),
+        page_field_owned(
+            "config",
+            planned_runway
+                .map(tlr_planned_config)
+                .unwrap_or_else(|| "—".to_string())
+        ),
+        page_field_owned("speeds", tlr_planned_speeds(phase)),
+        page_field_owned("limit", tlr_planned_limit(planned_runway)),
+    ]
+    .spacing(24);
+
+    let table: Element<'a, Message> = if phase.runways.is_empty() {
+        text("No runway data.")
+            .size(12)
+            .color(style::INK_MUTED)
+            .into()
+    } else {
+        let mut rows = column![document_runway_table_header()].spacing(2);
+        for (index, runway) in phase.runways.iter().enumerate() {
+            rows = rows.push(document_runway_row(runway, index));
+        }
+        rows.into()
+    };
+
+    column![page_title(label), summary, table]
+        .spacing(10)
+        .into()
+}
+
+fn document_runway_table_header() -> Element<'static, Message> {
+    row![
+        text("RWY")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(50.0)),
+        text("MAG CRS")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(56.0)),
+        text("LENGTH")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(64.0)),
+        text("MAX WT")
+            .size(10)
+            .color(style::INK_FAINT)
+            .width(Length::Fixed(84.0)),
+        text("ILS FREQ").size(10).color(style::INK_FAINT),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn document_runway_row(runway: &crate::ofp::TlrRunway, index: usize) -> Element<'static, Message> {
+    let heading = tlr_heading_label(runway.magnetic_course);
+    let length = tlr_length_label(runway.length_ft);
+    let weight = tlr_weight_label(runway);
+    let ils = tlr_ils_label(&runway.ils_frequency);
+
+    let body = row![
+        text(runway.ident.clone())
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK)
+            .width(Length::Fixed(50.0)),
+        text(heading)
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK_MUTED)
+            .width(Length::Fixed(56.0)),
+        text(length)
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK)
+            .width(Length::Fixed(64.0)),
+        text(weight)
+            .size(12)
+            .font(style::MONO)
+            .color(style::INK)
+            .width(Length::Fixed(84.0)),
+        text(ils).size(12).font(style::MONO).color(style::INK),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    container(body)
+        .style(if index % 2 == 0 {
+            style::page_row_alt
+        } else {
+            style::row_odd
+        })
+        .padding(style::pad(4.0, 4.0))
+        .width(Length::Fill)
+        .into()
+}
+
 fn document_chip(label: String) -> Element<'static, Message> {
     container(text(label).size(11).font(style::MONO).color(style::INK))
         .style(style::page_chip)
@@ -1475,6 +1637,36 @@ fn icon_field<'a>(
     value: &'a str,
     caption: Option<String>,
 ) -> Element<'a, Message> {
+    let head = row![
+        icons::view::<Message>(icon, style::CYAN, 19.0),
+        eyebrow(label),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center);
+
+    let mut stack = column![
+        head,
+        text(value).size(14).font(style::MONO).color(style::TEXT)
+    ]
+    .spacing(4);
+    if let Some(caption) = caption {
+        if !caption.trim().is_empty() && caption != "—" {
+            stack = stack.push(text(caption).size(10).color(style::FAINT));
+        }
+    }
+    stack.width(Length::Fixed(150.0)).into()
+}
+
+/// Same as `icon_field`, but for a freshly-computed `String` rather than
+/// one borrowed from the `Briefing` — same reasoning as
+/// `page_field_owned` in the document view: a temporary `String` can't be
+/// borrowed into an `Element` that outlives the statement it was built in.
+fn icon_field_owned(
+    icon: Icon,
+    label: &str,
+    value: String,
+    caption: Option<String>,
+) -> Element<'static, Message> {
     let head = row![
         icons::view::<Message>(icon, style::CYAN, 19.0),
         eyebrow(label),
@@ -1582,6 +1774,229 @@ fn weather_card<'a>(
     container(body)
         .style(style::strip)
         .padding(14)
+        .width(Length::Fill)
+        .into()
+}
+
+//
+// Renders SimBrief's TLR (see `ofp::parse_tlr` for how it's sourced and
+// why it's parsed as text rather than trusting a guessed JSON shape):
+// the planned runway/config for each phase, and every runway the
+// performance engine evaluated, with its ILS frequency and a heading
+// derived from the runway identifier itself.
+
+//
+// See `ofp::parse_tlr` for how this is sourced: SimBrief's TLR is a fully
+// structured `tlr.takeoff`/`tlr.landing` object, confirmed against a real
+// payload, not free text. These small label helpers are shared between the
+// Briefing tab's dark-styled panel and the Document view's paper-styled
+// page — each just wraps the label in its own colour tokens.
+
+fn tlr_heading_label(course: Option<u16>) -> String {
+    course
+        .map(|c| format!("{c:03}°"))
+        .unwrap_or_else(|| "—".to_string())
+}
+
+fn tlr_length_label(length_ft: Option<u32>) -> String {
+    length_ft
+        .map(|l| format!("{l} ft"))
+        .unwrap_or_else(|| "—".to_string())
+}
+
+fn tlr_ils_label(freq: &Option<String>) -> String {
+    freq.clone().unwrap_or_else(|| "—".to_string())
+}
+
+fn tlr_weight_label(runway: &crate::ofp::TlrRunway) -> String {
+    match (runway.max_weight, runway.max_weight_wet) {
+        (Some(dry), Some(wet)) if dry != wet => format!("{dry} / {wet} wet"),
+        (Some(dry), _) => dry.to_string(),
+        (None, _) => "—".to_string(),
+    }
+}
+
+/// The config string for the planned runway: takeoff shows thrust setting
+/// + flex temp (e.g. "FLEX 53°"); landing has neither, so it falls back to
+/// the flap setting SimBrief reports in `conditions`.
+fn tlr_planned_config(runway: &crate::ofp::TlrRunway) -> String {
+    match (&runway.thrust_setting, runway.flex_temperature) {
+        (Some(thrust), Some(temp)) => format!("{thrust} {temp}°"),
+        (Some(thrust), None) => thrust.clone(),
+        (None, _) => runway
+            .flap_setting
+            .clone()
+            .unwrap_or_else(|| "—".to_string()),
+    }
+}
+
+/// V1/VR/V2 for takeoff; VREF (from whichever landing-distance block
+/// matches the reported surface condition) for landing.
+fn tlr_planned_speeds(phase: &crate::ofp::TlrPhase) -> String {
+    let runway = phase.planned_runway();
+    match runway.and_then(|r| r.speeds_v1) {
+        Some(v1) => format!(
+            "V1 {v1} / VR {} / V2 {}",
+            runway
+                .and_then(|r| r.speeds_vr)
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".to_string()),
+            runway
+                .and_then(|r| r.speeds_v2)
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".to_string()),
+        ),
+        None => phase
+            .matching_distance()
+            .and_then(|d| d.speeds_vref)
+            .map(|v| format!("VREF {v}"))
+            .unwrap_or_else(|| "—".to_string()),
+    }
+}
+
+fn tlr_planned_limit(runway: Option<&crate::ofp::TlrRunway>) -> String {
+    runway
+        .and_then(|r| r.limit_code.clone())
+        .unwrap_or_else(|| "—".to_string())
+}
+
+fn tlr_planned_weight_caption(phase: &crate::ofp::TlrPhase) -> Option<String> {
+    phase
+        .conditions
+        .planned_weight
+        .map(|w| format!("planned {w}"))
+}
+
+fn runway_analysis_panel(briefing: &crate::ofp::Briefing) -> Option<Element<'_, Message>> {
+    let tlr = briefing.tlr.as_ref()?;
+
+    Some(panel(
+        "runway analysis",
+        column![
+            tlr_phase_panel("takeoff", tlr.takeoff.as_ref()),
+            hairline(),
+            tlr_phase_panel("landing", tlr.landing.as_ref()),
+        ]
+        .spacing(16)
+        .into(),
+    ))
+}
+
+fn tlr_phase_panel<'a>(
+    label: &str,
+    phase: Option<&'a crate::ofp::TlrPhase>,
+) -> Element<'a, Message> {
+    let Some(phase) = phase else {
+        return column![
+            eyebrow(label),
+            text("No data for this phase.").size(12).color(style::MUTED),
+        ]
+        .spacing(6)
+        .into();
+    };
+
+    let planned_runway = phase.planned_runway();
+    let summary = row![
+        icon_field(
+            Icon::Runway,
+            "planned rwy",
+            &phase.conditions.planned_runway,
+            None
+        ),
+        icon_field_owned(
+            Icon::Route,
+            "config",
+            planned_runway
+                .map(tlr_planned_config)
+                .unwrap_or_else(|| "—".to_string()),
+            None
+        ),
+        icon_field_owned(Icon::Gauge, "speeds", tlr_planned_speeds(phase), None),
+        icon_field_owned(
+            Icon::Scale,
+            "limit",
+            tlr_planned_limit(planned_runway),
+            tlr_planned_weight_caption(phase)
+        ),
+    ]
+    .spacing(24);
+
+    let table: Element<'a, Message> = if phase.runways.is_empty() {
+        text("No runway data.").size(12).color(style::MUTED).into()
+    } else {
+        let mut rows = column![runway_table_header()].spacing(4);
+        for (index, runway) in phase.runways.iter().enumerate() {
+            rows = rows.push(runway_row(runway, index));
+        }
+        rows.into()
+    };
+
+    column![eyebrow(label), summary, table].spacing(10).into()
+}
+
+fn runway_table_header() -> Element<'static, Message> {
+    row![
+        text("RWY")
+            .size(10)
+            .color(style::FAINT)
+            .width(Length::Fixed(56.0)),
+        text("MAG CRS")
+            .size(10)
+            .color(style::FAINT)
+            .width(Length::Fixed(60.0)),
+        text("LENGTH")
+            .size(10)
+            .color(style::FAINT)
+            .width(Length::Fixed(70.0)),
+        text("MAX WT")
+            .size(10)
+            .color(style::FAINT)
+            .width(Length::Fixed(90.0)),
+        text("ILS FREQ").size(10).color(style::FAINT),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn runway_row(runway: &crate::ofp::TlrRunway, index: usize) -> Element<'static, Message> {
+    let heading = tlr_heading_label(runway.magnetic_course);
+    let length = tlr_length_label(runway.length_ft);
+    let weight = tlr_weight_label(runway);
+    let ils = tlr_ils_label(&runway.ils_frequency);
+
+    let body = row![
+        text(runway.ident.clone())
+            .size(12)
+            .font(style::MONO)
+            .color(style::TEXT)
+            .width(Length::Fixed(56.0)),
+        text(heading)
+            .size(12)
+            .font(style::MONO)
+            .color(style::MUTED)
+            .width(Length::Fixed(60.0)),
+        text(length)
+            .size(12)
+            .font(style::MONO)
+            .color(style::TEXT)
+            .width(Length::Fixed(70.0)),
+        text(weight)
+            .size(12)
+            .font(style::MONO)
+            .color(style::TEXT)
+            .width(Length::Fixed(90.0)),
+        text(ils).size(12).font(style::MONO).color(style::CYAN),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Center);
+
+    container(body)
+        .style(if index % 2 == 0 {
+            style::row_even
+        } else {
+            style::row_odd
+        })
+        .padding(style::pad(4.0, 4.0))
         .width(Length::Fill)
         .into()
 }
