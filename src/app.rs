@@ -32,6 +32,7 @@ pub enum Tab {
     Airac,
     Ofp,
     Document,
+    Charts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -281,6 +282,8 @@ pub enum Message {
         outcome: Option<(String, String)>,
     },
     DocumentPage(usize),
+
+    Charts(crate::charts::Msg),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,6 +336,8 @@ pub struct Wilco {
     pub ofp_busy: bool,
     pub ofp_error: Option<String>,
     pub document_page: usize,
+
+    pub charts: crate::charts::State,
 }
 
 impl Wilco {
@@ -430,9 +435,23 @@ impl Wilco {
             ofp_busy: false,
             ofp_error: None,
             document_page: 0,
+
+            charts: crate::charts::State::new(
+                config.chartfox_client_id.clone(),
+                config.chartfox_redirect_port,
+                config.xplane_host.clone(),
+                config.xplane_port,
+            ),
         };
 
         app.flight = app.card_from_stored();
+
+        // Debug builds only: open on the Charts tab (with a local demo chart
+        // when WILCO_DEMO_CHART is set) for UI work without an account.
+        #[cfg(debug_assertions)]
+        if app.charts.demo() || std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "charts") {
+            app.tab = Tab::Charts;
+        }
 
         let mut tasks = vec![];
         tasks.push(app.log(LogKind::Info, format!("WILCO {APP_VERSION} ready.")));
@@ -472,11 +491,43 @@ impl Wilco {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        if self.auto_update {
+        let poll = if self.auto_update {
             iced::time::every(POLL_INTERVAL).map(|_| Message::Poll)
         } else {
             Subscription::none()
+        };
+        let position = if self.charts.live {
+            crate::xplane::subscription(
+                self.charts.xp_host_or_default(),
+                self.charts.xp_port_number(),
+            )
+            .map(|event| Message::Charts(crate::charts::Msg::Xp(event)))
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([poll, position])
+    }
+
+    /// Quick picks for the Charts tab: the loaded briefing's airports, or
+    /// the last plan's origin and destination when no briefing is loaded.
+    pub fn chart_airports(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        let mut push = |label: &'static str, icao: &str| {
+            let icao = icao.trim().to_ascii_uppercase();
+            let valid = (3..=4).contains(&icao.len()) && icao.chars().all(|c| c.is_ascii_alphanumeric());
+            if valid && !out.iter().any(|(_, existing): &(&str, String)| *existing == icao) {
+                out.push((label, icao));
+            }
+        };
+        if let Some(b) = &self.briefing {
+            push("DEP", &b.dep);
+            push("ARR", &b.arr);
+            push("ALTN", &b.altn);
+        } else if let Some(card) = &self.flight {
+            push("DEP", &card.origin);
+            push("ARR", &card.destination);
         }
+        out
     }
 
     pub fn view(&self) -> iced::Element<'_, Message> {
@@ -657,6 +708,10 @@ impl Wilco {
             airac_source: self.airac_source.clone(),
             airac_latest: self.reference_cycle.clone(),
             airac_latest_revision: self.reference_revision.clone(),
+            chartfox_client_id: self.charts.persisted().0,
+            chartfox_redirect_port: self.charts.persisted().1,
+            xplane_host: self.charts.persisted().2,
+            xplane_port: self.charts.persisted().3,
         }
     }
 
@@ -894,7 +949,7 @@ impl Wilco {
                     tasks.push(self.log(
                         LogKind::Data,
                         format!(
-                            "New route detected: {} {} · {} → {} · {}",
+                            "New route detected: {} {} · {}–{} · {}",
                             ofp.icao_airline,
                             ofp.flight_number,
                             ofp.origin_icao,
@@ -951,7 +1006,7 @@ impl Wilco {
                         self.downloads.succeeded += 1;
                         self.log(
                             LogKind::Good,
-                            format!("{fmt} → {filename} ({})", human_bytes(bytes)),
+                            format!("{fmt}: saved {filename} ({})", human_bytes(bytes)),
                         )
                     }
                     Err(error) => {
@@ -1268,6 +1323,36 @@ impl Wilco {
             Message::DocumentPage(page) => {
                 self.document_page = page.min(DOCUMENT_PAGES.saturating_sub(1));
                 Task::none()
+            }
+
+            Message::Charts(msg) => {
+                use crate::charts::Msg;
+                // Settings worth keeping are saved the moment they take
+                // effect, not on every keystroke.
+                let persist = matches!(msg, Msg::SignIn | Msg::Live(true));
+                let note = match &msg {
+                    Msg::SignedIn(Ok(_)) => Some((LogKind::Good, "ChartFox: signed in.".to_string())),
+                    Msg::SignedIn(Err(e)) => Some((LogKind::Bad, format!("ChartFox: {e}"))),
+                    Msg::Listed(Ok(list)) => Some((
+                        LogKind::Data,
+                        format!("ChartFox: {} chart(s) for {}.", list.charts.len(), list.icao),
+                    )),
+                    Msg::Listed(Err(e)) | Msg::Loaded(Err(e)) => {
+                        Some((LogKind::Bad, format!("ChartFox: {e}")))
+                    }
+                    Msg::Xp(crate::xplane::Event::Error(e)) => {
+                        Some((LogKind::Bad, format!("X-Plane position: {e}")))
+                    }
+                    _ => None,
+                };
+                let mut tasks = vec![self.charts.update(msg).map(Message::Charts)];
+                if let Some((kind, line)) = note {
+                    tasks.push(self.log(kind, line));
+                }
+                if persist {
+                    tasks.push(self.save_quietly());
+                }
+                Task::batch(tasks)
             }
 
             Message::AiracInstalled { name, outcome } => {
