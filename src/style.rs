@@ -21,6 +21,10 @@ pub const HAIRLINE: Color = rgb!(0x22, 0x30, 0x40);
 
 pub const TEXT: Color = rgb!(0xdc, 0xe6, 0xf0);
 pub const MUTED: Color = rgb!(0x7e, 0x8f, 0xa3);
+/// Labels and captions that carry information. At least 4.6:1 on every
+/// dark surface, so small text stays readable where FAINT (2.7:1) did not.
+pub const SUBTLE: Color = rgb!(0x78, 0x8a, 0x9f);
+/// Decoration only: icons beside a label, separators, disabled text.
 pub const FAINT: Color = rgb!(0x55, 0x64, 0x76);
 
 pub const CYAN: Color = rgb!(0x4a, 0xa3, 0xff);
@@ -29,8 +33,42 @@ pub const AMBER: Color = rgb!(0xf0, 0xc2, 0x4b);
 pub const MAGENTA: Color = rgb!(0xd9, 0x8c, 0xc8);
 pub const RED: Color = rgb!(0xe5, 0x73, 0x73);
 pub const LAMP_OFF: Color = rgb!(0x4a, 0x55, 0x63);
+/// Own-ship marker on charts. The FMS magenta, deepened until it holds
+/// 4.5:1 against white chart paper and 4.2:1 against the dark well.
+pub const OWNSHIP: Color = rgb!(0xd0, 0x34, 0x9c);
 
-pub const MONO: Font = Font::DEFAULT;
+/// The bundled UI face. Named explicitly everywhere: `Font::DEFAULT` is the
+/// *generic* sans-serif, which each OS resolves to its own font, and some of
+/// those have no arrow glyph (the tofu boxes in route names and the log).
+pub const UI: Font = Font::with_name("Fira Sans");
+/// Codes and identifiers (ICAO, callsign, route). Kept on the UI face on
+/// purpose: it reads as a label, not as data that ticks.
+pub const MONO: Font = UI;
+/// Values that change while you watch (live position, speed, progress,
+/// log timestamps). A true monospace keeps every digit one width so the
+/// readout does not shimmy as it updates.
+pub const NUMERIC: Font = Font::MONOSPACE;
+
+/// Type scale. Each role is one decision; nothing in the UI should sit
+/// outside it.
+pub mod size {
+    /// Eyebrows, captions, metadata. The floor: nothing renders smaller.
+    pub const CAPTION: u16 = 11;
+    /// Secondary UI text, small buttons, console lines.
+    pub const SMALL: u16 = 12;
+    /// Default body and control text.
+    pub const BODY: u16 = 13;
+    /// Navigation, primary buttons, field values.
+    pub const LABEL: u16 = 14;
+    /// Emphasised values (callsign, aircraft type).
+    pub const VALUE: u16 = 15;
+    /// Section headings.
+    pub const HEADING: u16 = 20;
+    /// Airport codes in the route header.
+    pub const DISPLAY: u16 = 26;
+    /// The one hero number per view (installed AIRAC cycle).
+    pub const HERO: u16 = 34;
+}
 
 // The native OFP document view is deliberately paper-toned rather than
 // matching the avionics-panel dark theme above: it is meant to read as
@@ -413,6 +451,14 @@ pub fn bar(_t: &Theme) -> progress_bar::Style {
     }
 }
 
+/// Vertical scrolling with the bar in its own gutter beside the content, so
+/// it never covers card borders, badges or text.
+pub fn gutter() -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new().width(6).scroller_width(6).spacing(6),
+    )
+}
+
 pub fn scroller(_t: &Theme, _status: scrollable::Status) -> scrollable::Style {
     let rail = scrollable::Rail {
         background: Some(Background::Color(Color::TRANSPARENT)),
@@ -521,5 +567,60 @@ pub fn tooltip_box(_t: &Theme) -> container::Style {
             offset: Vector::new(0.0, 4.0),
             blur_radius: 12.0,
         },
+    }
+}
+
+/// Chart list entry in the Charts sidebar. Selection is carried by the
+/// background and a cyan edge, not by colour alone: text also brightens.
+pub fn list_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_t, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if selected {
+                Color { a: 0.14, ..CYAN }
+            } else if hovered {
+                Color { a: 0.6, ..RAISED }
+            } else {
+                Color::TRANSPARENT
+            })),
+            text_color: if selected || hovered { TEXT } else { MUTED },
+            border: Border {
+                color: if selected {
+                    Color { a: 0.55, ..CYAN }
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            shadow: shadow_none(),
+        }
+    }
+}
+
+/// The chart viewer frame: toolbar, well and footer share one surface.
+pub fn stage(_t: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: Border {
+            color: HAIRLINE,
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The dark well the chart sheet floats in. Square corners: it runs edge to
+/// edge inside the stage, between the toolbar and footer rules.
+pub fn canvas_well(_t: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(SUNKEN)),
+        border: Border {
+            color: HAIRLINE,
+            width: 1.0,
+            radius: 0.0.into(),
+        },
+        ..container::Style::default()
     }
 }

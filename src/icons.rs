@@ -1,7 +1,7 @@
 use iced::widget::{svg, Svg};
 use iced::{Color, Length};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Aircraft,
     Callsign,
@@ -24,19 +24,17 @@ pub enum Icon {
     Disk,
     Trash,
     Refresh,
-    Document,
     Download,
     Pilot,
     ArrowLeftRight,
-}
-
-fn hex(colour: Color) -> String {
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        (colour.r * 255.0).round() as u8,
-        (colour.g * 255.0).round() as u8,
-        (colour.b * 255.0).round() as u8
-    )
+    ArrowRight,
+    Chart,
+    Crosshair,
+    Plus,
+    Minus,
+    Fit,
+    Check,
+    Unchecked,
 }
 
 fn body(icon: Icon) -> &'static str {
@@ -134,9 +132,6 @@ fn body(icon: Icon) -> &'static str {
             r##"<path d="M4.5 12.5 A7.5 7.5 0 1 1 8.2 18.7 L7 16.9 A5.7 5.7 0 1 0 6.2 12.5 Z" fill-rule="evenodd"/>
                 <path d="M3.6 15.6 L4.4 19.6 L8.4 18.7 Z"/>"##
         }
-        Icon::Document => {
-            r##"<path d="M7 3 H14 L18 7 V21 H7 Z M14 3 L18 7 L14 7 Z M9.3 11.6 H15.7 V13 H9.3 Z M9.3 14.6 H15.7 V16 H9.3 Z M9.3 17.6 H13.2 V19 H9.3 Z" fill-rule="evenodd"/>"##
-        }
         Icon::Download => {
             r##"<path d="M11 3 H13 V13.2 L15.3 10.9 L16.7 12.3 L12 17 L7.3 12.3 L8.7 10.9 L11 13.2 Z M4.5 17.5 H6.5 V19 A1 1 0 0 0 7.5 20 H16.5 A1 1 0 0 0 17.5 19 V17.5 H19.5 V19 A3 3 0 0 1 16.5 22 H7.5 A3 3 0 0 1 4.5 19 Z" fill-rule="evenodd"/>"##
         }
@@ -147,22 +142,62 @@ fn body(icon: Icon) -> &'static str {
         Icon::ArrowLeftRight => {
             r##"<path d="M2 12 L6.5 7.5 V10.4 H17.5 V7.5 L22 12 L17.5 16.5 V13.6 H6.5 V16.5 Z"/>"##
         }
+        Icon::ArrowRight => {
+            r##"<path d="M3 11.1 H16.6 L12.4 6.9 L13.7 5.6 L20.1 12 L13.7 18.4 L12.4 17.1 L16.6 12.9 H3 Z"/>"##
+        }
+        Icon::Chart => {
+            // A folded approach plate: sheet with a dog-ear and a runway
+            // centreline crossing a range ring.
+            r##"<path d="M5 3 H15 L19 7 V21 H5 Z M15 3 V7 H19 Z M11.2 9 H12.8 V19 H11.2 Z M12 10.6 A3.4 3.4 0 1 0 12.01 10.6 Z M12 12 A2 2 0 1 1 11.99 12 Z" fill-rule="evenodd"/>"##
+        }
+        Icon::Crosshair => {
+            r##"<path d="M12 4.5 A7.5 7.5 0 1 0 12.01 4.5 Z M12 6.3 A5.7 5.7 0 1 1 11.99 6.3 Z" fill-rule="evenodd"/>
+                <rect x="11.1" y="1.5" width="1.8" height="5"/>
+                <rect x="11.1" y="17.5" width="1.8" height="5"/>
+                <rect x="1.5" y="11.1" width="5" height="1.8"/>
+                <rect x="17.5" y="11.1" width="5" height="1.8"/>
+                <circle cx="12" cy="12" r="1.8"/>"##
+        }
+        Icon::Plus => r##"<path d="M11 5 H13 V11 H19 V13 H13 V19 H11 V13 H5 V11 H11 Z"/>"##,
+        Icon::Minus => r##"<rect x="5" y="11" width="14" height="2"/>"##,
+        Icon::Fit => {
+            r##"<path d="M3 3 H9 V5 H5 V9 H3 Z M15 3 H21 V9 H19 V5 H15 Z M3 15 H5 V19 H9 V21 H3 Z M19 15 H21 V21 H15 V19 H19 Z"/>"##
+        }
+        Icon::Check => {
+            r##"<path d="M5 3 H19 A2 2 0 0 1 21 5 V19 A2 2 0 0 1 19 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 Z M10.3 15.9 L17.6 8.6 L16.2 7.2 L10.3 13.1 L7.8 10.6 L6.4 12 Z" fill-rule="evenodd"/>"##
+        }
+        Icon::Unchecked => {
+            r##"<path d="M5 3 H19 A2 2 0 0 1 21 5 V19 A2 2 0 0 1 19 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 Z M5 4.8 A0.2 0.2 0 0 0 4.8 5 V19 A0.2 0.2 0 0 0 5 19.2 H19 A0.2 0.2 0 0 0 19.2 19 V5 A0.2 0.2 0 0 0 19 4.8 Z" fill-rule="evenodd"/>"##
+        }
     }
 }
 
-fn markup(icon: Icon, colour: Color) -> String {
-    let fill = hex(colour);
-    let body = body(icon);
-    format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="{fill}">{body}</svg>"##
-    )
+/// Every icon is parsed once and tinted at draw time through the svg style,
+/// rather than re-generating markup with the colour baked in on every frame.
+fn handle(icon: Icon) -> svg::Handle {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<Icon, svg::Handle>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut map = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.entry(icon)
+        .or_insert_with(|| {
+            let markup = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000">{}</svg>"##,
+                body(icon)
+            );
+            svg::Handle::from_memory(markup.into_bytes())
+        })
+        .clone()
 }
 
 /// Renders an icon at `size` logical pixels, tinted with `colour`.
 pub fn view<'a, Message: 'a>(icon: Icon, colour: Color, size: f32) -> iced::Element<'a, Message> {
-    let handle = svg::Handle::from_memory(markup(icon, colour).into_bytes());
-    Svg::new(handle)
+    Svg::new(handle(icon))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
+        .style(move |_theme, _status| svg::Style {
+            color: Some(colour),
+        })
         .into()
 }

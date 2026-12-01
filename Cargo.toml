@@ -1,15 +1,15 @@
 [package]
 name = "wilco"
-version = "1.0.6"
+version = "1.1.0"
 edition = "2021"
-rust-version = "1.80"
-description = "SimBrief flightplan and Navigraph AIRAC deployment console for X-Plane"
+rust-version = "1.92"
+description = "SimBrief flightplans, ChartFox charts with live position, and Navigraph AIRAC deployment for X-Plane"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/abdullahwaqar/wilco"
 
 [dependencies]
-iced = { version = "0.13", features = ["tokio", "fira-sans", "svg"] }
-tokio = { version = "1", features = ["rt", "fs", "time"] }
+iced = { version = "0.13", features = ["tokio", "fira-sans", "svg", "image", "canvas"] }
+tokio = { version = "1", features = ["rt", "fs", "time", "net", "io-util"] }
 reqwest = { version = "0.12", default-features = false, features = [
     "json",
     "rustls-tls",
@@ -36,6 +36,11 @@ chrono = { version = "0.4", default-features = false, features = [
     "std",
 ] }
 notify-rust = "4"
+# Pure-Rust PDF rasterizer for ChartFox charts: no PDFium library to ship.
+hayro = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+open = "5"
+getrandom = "0.3"
 
 [profile.release]
 opt-level = 3

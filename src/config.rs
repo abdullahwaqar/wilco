@@ -60,6 +60,15 @@ pub struct Config {
     pub airac_latest: String,
     #[serde(default = "default_revision", deserialize_with = "loose_string")]
     pub airac_latest_revision: String,
+    /// Empty means "use the client ID baked into this build".
+    #[serde(default)]
+    pub chartfox_client_id: String,
+    #[serde(default = "default_chartfox_port")]
+    pub chartfox_redirect_port: u16,
+    #[serde(default = "default_xplane_host")]
+    pub xplane_host: String,
+    #[serde(default = "default_xplane_port")]
+    pub xplane_port: u16,
 }
 
 impl Default for Config {
@@ -81,6 +90,10 @@ impl Default for Config {
             airac_source: String::new(),
             airac_latest: String::new(),
             airac_latest_revision: default_revision(),
+            chartfox_client_id: String::new(),
+            chartfox_redirect_port: default_chartfox_port(),
+            xplane_host: default_xplane_host(),
+            xplane_port: default_xplane_port(),
         }
     }
 }
@@ -99,6 +112,18 @@ fn default_cleanup_days() -> String {
 
 fn default_revision() -> String {
     "0".to_string()
+}
+
+fn default_chartfox_port() -> u16 {
+    crate::chartfox::DEFAULT_REDIRECT_PORT
+}
+
+fn default_xplane_host() -> String {
+    crate::xplane::DEFAULT_HOST.to_string()
+}
+
+fn default_xplane_port() -> u16 {
+    crate::xplane::DEFAULT_PORT
 }
 
 fn default_airac_target() -> String {
