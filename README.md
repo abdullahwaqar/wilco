@@ -1,6 +1,6 @@
 # WILCO
 
-WILCO is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, shows you a readable flight briefing, and puts free ChartFox airport charts on screen with your aircraft moving on them, all in one place.
+WILCO is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, shows you a readable flight briefing, and puts free ChartFox airport charts on screen, all in one place.
 
 <p align="center">
   <img src="docs/images/charts-taxi.png" alt="WILCO Charts tab: the Heathrow Terminal 5 ground chart from ChartFox, with the X-Plane aircraft taxiing east on Taxiway B at 16 knots and a trail showing the turn off Taxiway C" width="820">
