@@ -469,6 +469,18 @@ impl Category {
         }
     }
 
+    /// Fits a filter tab.
+    pub fn short(self) -> &'static str {
+        match self {
+            Category::Ground => "GND",
+            Category::Departure => "SID",
+            Category::Arrival => "STAR",
+            Category::Approach => "APP",
+            Category::Reference => "REF",
+            Category::Other => "ETC",
+        }
+    }
+
     /// ChartFox's numeric chart types: 1 General, 2 Textual, 3 GroundLayout,
     /// 4 SID, 5 STAR, 6 Approach, 7 Transition, 99 Briefing.
     fn from_value(json: &Value) -> Self {
@@ -508,6 +520,127 @@ pub struct ChartEntry {
     pub code: String,
     pub category: Category,
     pub georeferenced: bool,
+    /// Approaches only: "27L", or "27L/27R" when one chart serves both.
+    pub runway: Option<String>,
+    /// Everything a search can hit, already through `search_text`.
+    haystack: String,
+}
+
+impl ChartEntry {
+    pub fn new(id: String, name: String, code: String, category: Category, georeferenced: bool) -> Self {
+        let runway = (category == Category::Approach)
+            .then(|| runway_of(&name))
+            .flatten();
+        let haystack = search_text(&format!(
+            "{name} {code} {} {} {}",
+            runway.as_deref().unwrap_or(""),
+            category.label(),
+            category.short(),
+        ));
+        Self {
+            id,
+            name,
+            code,
+            category,
+            georeferenced,
+            runway,
+            haystack,
+        }
+    }
+
+    /// True when every word of `query` appears somewhere in the chart's name,
+    /// code, runway or category.
+    pub fn matches(&self, query: &str) -> bool {
+        query.split_whitespace().all(|word| {
+            let word = search_text(word);
+            // "9L" must not hit "19L".
+            let number = word.starts_with(|c: char| c.is_ascii_digit());
+            word.is_empty()
+                || self.haystack.match_indices(&word).any(|(at, _)| {
+                    !number || !self.haystack[..at].ends_with(|c: char| c.is_ascii_digit())
+                })
+        })
+    }
+}
+
+/// Folds case, punctuation, spacing and leading zeros so "RWY09L", "rwy 9l"
+/// and "RWY 09L" all read the same.
+fn search_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 4);
+    let mut chars = raw.chars().flat_map(char::to_lowercase).peekable();
+    while let Some(c) = chars.next() {
+        let last = out.chars().last();
+        let in_number = last.is_some_and(|l| l.is_ascii_digit());
+        if !c.is_alphanumeric() {
+            if last.is_some_and(|l| l != ' ') {
+                out.push(' ');
+            }
+            continue;
+        }
+        if c.is_ascii_digit() && !in_number {
+            if c == '0' && chars.peek().is_some_and(char::is_ascii_digit) {
+                continue;
+            }
+            if last.is_some_and(|l| l != ' ') {
+                out.push(' ');
+            }
+        }
+        out.push(c);
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// The runway an approach chart's name talks about. A number after "RWY"
+/// wins; otherwise a designator with a side ("ILS 27L"), then the last bare
+/// two-digit one ("VOR 27").
+fn runway_of(name: &str) -> Option<String> {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+        let more = r"(?:\s*(?:/|&|\bAND\b|\bOR\b)\s*(?:(?:3[0-6]|[12][0-9]|0?[1-9])[LRC]?|[LRC])\b)*";
+        [
+            format!(r"(?i)\b(?:RWYS?|RUNWAYS?)[\s.:_-]*((?:3[0-6]|[12][0-9]|0?[1-9])[LRC]?\b{more})"),
+            format!(r"(?i)\b((?:3[0-6]|[12][0-9]|0?[1-9])[LRC]\b{more})"),
+            format!(r"(?i)\b((?:3[0-6]|[12][0-9]|0[1-9])\b{more})"),
+        ]
+        .map(|p| Regex::new(&p).expect("runway pattern"))
+    });
+    static PART: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)([0-9]{1,2})([LRC]?)\b|\b([LRC])\b").expect("runway part pattern")
+    });
+
+    let found = PATTERNS
+        .iter()
+        .find_map(|p| p.captures_iter(name).last())?
+        .get(1)?
+        .as_str();
+    let mut number = 0u32;
+    let mut out: Vec<String> = Vec::new();
+    for part in PART.captures_iter(found) {
+        if let Some(n) = part.get(1) {
+            number = n.as_str().parse().ok()?;
+        }
+        let side = part.get(2).or_else(|| part.get(3)).map_or("", |m| m.as_str());
+        let runway = format!("{number:02}{}", side.to_ascii_uppercase());
+        if !out.contains(&runway) {
+            out.push(runway);
+        }
+    }
+    Some(out.join("/"))
+}
+
+/// Category first, then approaches by runway, then name. Approaches without
+/// a recognisable runway go last in their group.
+pub fn sort_charts(charts: &mut [ChartEntry]) {
+    charts.sort_by_cached_key(|c| {
+        (
+            c.category,
+            c.runway.is_none(),
+            c.runway.clone(),
+            natural_key(&c.name),
+        )
+    });
 }
 
 /// ChartFox passes some source credits through HTML-escaped (`&#169; NATS`).
@@ -561,16 +694,15 @@ fn str_of(json: &Value, key: &str) -> Option<String> {
 }
 
 fn entry_from(json: &Value) -> Option<ChartEntry> {
-    Some(ChartEntry {
-        id: str_of(json, "id")?,
-        name: str_of(json, "name").unwrap_or_else(|| "Unnamed chart".into()),
-        code: str_of(json, "code").unwrap_or_default(),
-        category: Category::from_value(json),
-        georeferenced: json
-            .get("has_georeferences")
+    Some(ChartEntry::new(
+        str_of(json, "id")?,
+        str_of(json, "name").unwrap_or_else(|| "Unnamed chart".into()),
+        str_of(json, "code").unwrap_or_default(),
+        Category::from_value(json),
+        json.get("has_georeferences")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-    })
+    ))
 }
 
 #[derive(Debug, Clone)]
@@ -612,11 +744,7 @@ pub async fn list_charts(client_id: String, token: Token, icao: String) -> Resul
         }
         page += 1;
     }
-    charts.sort_by(|a, b| {
-        a.category
-            .cmp(&b.category)
-            .then_with(|| natural_key(&a.name).cmp(&natural_key(&b.name)))
-    });
+    sort_charts(&mut charts);
     Ok(ChartList { icao, charts, token })
 }
 
@@ -844,6 +972,50 @@ mod tests {
         let mut names = vec!["ILS 27L", "ILS 9R", "ILS 09L"];
         names.sort_by_key(|n| natural_key(n));
         assert_eq!(names, vec!["ILS 09L", "ILS 9R", "ILS 27L"]);
+    }
+
+    fn approach(name: &str) -> ChartEntry {
+        ChartEntry::new(name.into(), name.into(), String::new(), Category::Approach, false)
+    }
+
+    #[test]
+    fn runways_from_approach_names() {
+        for (name, runway) in [
+            ("ILS/DME RWY 27L", Some("27L")),
+            ("RNP Z RWY 9", Some("09")),
+            ("11-2 ILS 27R", Some("27R")),
+            ("ILS 27L CAT 2", Some("27L")),
+            ("VOR 27", Some("27")),
+            ("ILS RWY 27L/R", Some("27L/27R")),
+            ("Visual RWYs 09L and 09R", Some("09L/09R")),
+            ("RWY 09 / CAT II", Some("09")),
+            ("VOR-A", None),
+        ] {
+            assert_eq!(runway_of(name).as_deref(), runway, "{name}");
+        }
+    }
+
+    #[test]
+    fn search_matches_how_pilots_type() {
+        let chart = approach("ILS/DME RWY 09L");
+        for hit in ["", "ils", "9l", "09L", "rwy9l", "9l ils", "approach", "app", "ILS/DME", "/"] {
+            assert!(chart.matches(hit), "{hit:?} should match");
+        }
+        for miss in ["27", "9r", "ils 27", "sid"] {
+            assert!(!chart.matches(miss), "{miss:?} should not match");
+        }
+        assert!(!approach("ILS RWY 19L").matches("9L"));
+        assert!(approach("ILS RWY 27L/R").matches("27r"));
+        let sid = ChartEntry::new("1".into(), "BPK 7F".into(), String::new(), Category::Departure, false);
+        assert!(sid.matches("bpk7f") && sid.matches("sid"));
+    }
+
+    #[test]
+    fn approaches_sort_by_runway() {
+        let mut charts = ["VOR-A", "RNP RWY 27L", "ILS RWY 27L", "RNP RWY 09L"].map(approach);
+        sort_charts(&mut charts);
+        let names: Vec<_> = charts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["RNP RWY 09L", "ILS RWY 27L", "RNP RWY 27L", "VOR-A"]);
     }
 
     /// End-to-end: a PDF chart drawn with targets at known positions must

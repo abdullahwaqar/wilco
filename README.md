@@ -101,6 +101,8 @@ Airport charts from [ChartFox](https://chartfox.org), the free community chart i
 
 1. Click **Sign in to ChartFox**. Your browser opens, you approve WILCO with your ChartFox account, and you are signed in.
 2. Type an airport (or tap DEP / ARR / ALTN from your loaded plan) and pick a chart. Charts marked **GEO** can show your aircraft.
+   - Narrow the list with the **GND / SID / STAR / APP / REF** tabs or **GEO only**, or search by name, runway or type (`27L ils`). Enter opens the first match.
+   - Approaches are tagged with their runway and sorted by it.
 3. Tick **Show my aircraft on charts**. WILCO listens to X-Plane over UDP (port 49000, on by default in X-Plane 11 and 12). Nothing to install in the sim.
 
 Running X-Plane on another PC? Put that PC's IP in **sim address** and allow UDP 49000 through its firewall.

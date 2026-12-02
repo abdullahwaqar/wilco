@@ -40,6 +40,7 @@ pub enum Icon {
     Eraser,
     Undo,
     Redo,
+    Close,
 }
 
 fn body(icon: Icon) -> &'static str {
@@ -164,6 +165,9 @@ fn body(icon: Icon) -> &'static str {
                 <circle cx="12" cy="12" r="1.8"/>"##
         }
         Icon::Plus => r##"<path d="M11 5 H13 V11 H19 V13 H13 V19 H11 V13 H5 V11 H11 Z"/>"##,
+        Icon::Close => {
+            r##"<path d="M6.4 5 L12 10.6 L17.6 5 L19 6.4 L13.4 12 L19 17.6 L17.6 19 L12 13.4 L6.4 19 L5 17.6 L10.6 12 L5 6.4 Z"/>"##
+        }
         Icon::Minus => r##"<rect x="5" y="11" width="14" height="2"/>"##,
         Icon::Fit => {
             r##"<path d="M3 3 H9 V5 H5 V9 H3 Z M15 3 H21 V9 H19 V5 H15 Z M3 15 H5 V19 H9 V21 H3 Z M19 15 H21 V21 H15 V19 H19 Z"/>"##
