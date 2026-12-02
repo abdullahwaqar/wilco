@@ -35,6 +35,11 @@ pub enum Icon {
     Fit,
     Check,
     Unchecked,
+    Pen,
+    Highlighter,
+    Eraser,
+    Undo,
+    Redo,
 }
 
 fn body(icon: Icon) -> &'static str {
@@ -165,6 +170,23 @@ fn body(icon: Icon) -> &'static str {
         }
         Icon::Check => {
             r##"<path d="M5 3 H19 A2 2 0 0 1 21 5 V19 A2 2 0 0 1 19 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 Z M10.3 15.9 L17.6 8.6 L16.2 7.2 L10.3 13.1 L7.8 10.6 L6.4 12 Z" fill-rule="evenodd"/>"##
+        }
+        Icon::Pen => {
+            r##"<path d="M3.5 20.5 L4.8 15.4 L14 6.2 L17.8 10 L8.6 19.2 Z M15.2 5 L17 3.2 L20.8 7 L19 8.8 Z"/>"##
+        }
+        Icon::Highlighter => {
+            r##"<path d="M9 11.5 L16 3.5 L20.5 7.5 L13.5 15.5 Z M8 12.8 L12.2 16.6 L10.5 17.6 H6 Z"/>
+                <rect x="3" y="19.2" width="18" height="2.4"/>"##
+        }
+        Icon::Eraser => {
+            r##"<path d="M9.2 8.8 L14 4 L20.5 10.5 L15.7 15.3 Z M8 10 L14.5 16.5 L12 19 H7.5 L3.5 15 Z"/>
+                <rect x="7.5" y="19.5" width="13.5" height="1.8"/>"##
+        }
+        Icon::Undo => {
+            r##"<path d="M9 4 V8 H14 A6 6 0 0 1 14 20 H7 V18 H14 A4 4 0 0 0 14 10 H9 V14 L3 9 Z"/>"##
+        }
+        Icon::Redo => {
+            r##"<path d="M15 4 V8 H10 A6 6 0 0 0 10 20 H17 V18 H10 A4 4 0 0 1 10 10 H15 V14 L21 9 Z"/>"##
         }
         Icon::Unchecked => {
             r##"<path d="M5 3 H19 A2 2 0 0 1 21 5 V19 A2 2 0 0 1 19 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 Z M5 4.8 A0.2 0.2 0 0 0 4.8 5 V19 A0.2 0.2 0 0 0 5 19.2 H19 A0.2 0.2 0 0 0 19.2 19 V5 A0.2 0.2 0 0 0 19 4.8 Z" fill-rule="evenodd"/>"##

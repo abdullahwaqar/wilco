@@ -105,6 +105,14 @@ Airport charts from [ChartFox](https://chartfox.org), the free community chart i
 
 Running X-Plane on another PC? Put that PC's IP in **sim address** and allow UDP 49000 through its firewall.
 
+**Drawing on charts.** Click **Draw** above any chart, georeferenced or not:
+
+- **Route**: click along the taxiways to lay down your taxi clearance. Double-click or press Esc to end it.
+- **Pen** and **Highlight**: drag to write or to mark a taxiway.
+- **Erase**: click or drag over a drawing to remove it.
+
+Undo is Ctrl+Z and redo is Ctrl+Shift+Z (Cmd on macOS) with the pointer on the chart. While drawing, pan with the right or middle mouse button. Drawings are saved per chart on your computer and come back when you reopen that chart.
+
 Hover over a georeferenced chart to read the latitude/longitude under your pointer. Scroll to zoom, drag to pan.
 
 Georeferencing on ChartFox is crowd-sourced, so not every chart has it yet. You can add it yourself on chartfox.org in a couple of minutes.

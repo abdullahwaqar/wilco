@@ -9,6 +9,7 @@ use std::time::Instant;
 use iced::widget::image;
 use iced::Task;
 
+use crate::annotate::{self, Book, Ink, Pt, Tool};
 use crate::chartfox::{self, ChartEntry, ChartList, ChartLoad, LoadedChart, Token};
 use crate::xplane::{self, Fix};
 
@@ -69,6 +70,19 @@ pub enum Msg {
     ZoomIn,
     ZoomOut,
 
+    /// Picks a drawing tool; `None` leaves drawing mode.
+    Tool(Option<Tool>),
+    Ink(Ink),
+    /// A finished freehand stroke and the chart it was drawn on.
+    Stroke(String, annotate::Stroke),
+    /// `radius` is the pointer's reach as a fraction of chart height.
+    RoutePoint { at: Pt, radius: f32 },
+    FinishRoute,
+    Erase { at: Pt, radius: f32 },
+    ClearDrawings,
+    Undo,
+    Redo,
+
     Live(bool),
     XpHost(String),
     XpPort(String),
@@ -98,6 +112,7 @@ pub struct State {
 
     pub camera: Camera,
     pub follow: bool,
+    pub book: Book,
 
     pub live: bool,
     pub xp_host: String,
@@ -131,6 +146,7 @@ impl State {
             open: None,
             camera: Camera::default(),
             follow: false,
+            book: Book::load(),
             live: false,
             xp_host,
             xp_port: xp_port.to_string(),
@@ -193,6 +209,7 @@ impl State {
             entry("7", "RNP RWY 09L", Approach, false),
         ];
         self.selected = Some("demo".into());
+        self.book.open("demo");
         self.open = Some(Open {
             chart: LoadedChart {
                 id: "demo".into(),
@@ -398,6 +415,7 @@ impl State {
                         let chart = load.chart.clone();
                         let handle =
                             image::Handle::from_rgba(chart.width, chart.height, chart.rgba.clone());
+                        self.book.open(&chart.id);
                         self.open = Some(Open {
                             chart: LoadedChart {
                                 rgba: Vec::new(),
@@ -425,8 +443,13 @@ impl State {
             }
             Msg::Follow(on) => {
                 self.follow = on && self.aircraft_on_chart().is_some();
-                if self.follow && self.camera.scale < 3.0 {
-                    self.camera.scale = 3.0;
+                if self.follow {
+                    // A chart that moves under the pointer cannot be drawn on.
+                    self.book.pick(None);
+                    self.save_drawings();
+                    if self.camera.scale < 3.0 {
+                        self.camera.scale = 3.0;
+                    }
                 }
                 Task::none()
             }
@@ -441,6 +464,61 @@ impl State {
             }
             Msg::ZoomOut => {
                 self.camera.scale = (self.camera.scale / STEP).max(MIN_SCALE);
+                Task::none()
+            }
+
+            Msg::Tool(tool) => {
+                self.book.pick(tool);
+                if tool.is_some() {
+                    self.follow = false;
+                }
+                self.save_drawings();
+                Task::none()
+            }
+            Msg::Ink(ink) => {
+                self.book.finish_route();
+                self.book.ink = ink;
+                self.save_drawings();
+                Task::none()
+            }
+            Msg::Stroke(chart, stroke) => {
+                self.book.add(&chart, stroke);
+                self.save_drawings();
+                Task::none()
+            }
+            Msg::RoutePoint { at, radius } => {
+                if let Some(aspect) = self.chart_aspect() {
+                    self.book.route_point(at, radius, aspect);
+                    self.save_drawings();
+                }
+                Task::none()
+            }
+            Msg::FinishRoute => {
+                self.book.finish_route();
+                self.save_drawings();
+                Task::none()
+            }
+            Msg::Erase { at, radius } => {
+                if let Some(aspect) = self.chart_aspect() {
+                    if self.book.erase(at, radius, aspect) {
+                        self.save_drawings();
+                    }
+                }
+                Task::none()
+            }
+            Msg::ClearDrawings => {
+                self.book.clear();
+                self.save_drawings();
+                Task::none()
+            }
+            Msg::Undo => {
+                self.book.undo();
+                self.save_drawings();
+                Task::none()
+            }
+            Msg::Redo => {
+                self.book.redo();
+                self.save_drawings();
                 Task::none()
             }
 
@@ -486,6 +564,20 @@ impl State {
                 self.trail.clear();
                 Task::none()
             }
+        }
+    }
+
+    fn chart_aspect(&self) -> Option<f32> {
+        let chart = &self.open.as_ref()?.chart;
+        Some(chart.width as f32 / chart.height as f32)
+    }
+
+    fn save_drawings(&mut self) {
+        if self.open.is_none() {
+            return;
+        }
+        if let Err(e) = self.book.store() {
+            self.error = Some(format!("Drawings were not saved: {e}"));
         }
     }
 

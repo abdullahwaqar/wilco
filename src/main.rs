@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod airac;
+mod annotate;
 mod app;
 mod chart_view;
 mod chartfox;
