@@ -6,11 +6,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-use iced::widget::image;
+use iced::widget::{image, scrollable};
 use iced::Task;
 
 use crate::annotate::{self, Book, Ink, Pt, Tool};
-use crate::chartfox::{self, ChartEntry, ChartList, ChartLoad, LoadedChart, Token};
+use crate::chartfox::{self, Category, ChartEntry, ChartList, ChartLoad, LoadedChart, Token};
 use crate::xplane::{self, Fix};
 
 /// Longest taxi trail we keep, in points. At one point per ~3 m that is a
@@ -21,6 +21,25 @@ const TRAIL_SPACING_M: f64 = 3.0;
 pub const MIN_SCALE: f32 = 0.5;
 pub const MAX_SCALE: f32 = 40.0;
 const STEP: f32 = 1.4;
+
+/// Scroll id of the chart list, so a new filter starts at its top.
+pub const LIST_ID: &str = "chart-list";
+
+/// What the chart list is narrowed to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Filter {
+    pub query: String,
+    /// `None` shows every category.
+    pub category: Option<Category>,
+    pub geo_only: bool,
+}
+
+impl Filter {
+    /// Query and GEO only; the category tabs use this for their counts.
+    pub fn admits(&self, entry: &ChartEntry) -> bool {
+        (!self.geo_only || entry.georeferenced) && entry.matches(&self.query)
+    }
+}
 
 /// Where the viewer looks. `scale` is relative to "whole chart fits", so the
 /// zoom buttons work without knowing the viewport size. `center` is in chart
@@ -61,6 +80,12 @@ pub enum Msg {
     Search,
     QuickAirport(String),
     Listed(Result<Arc<ChartList>, String>),
+    Query(String),
+    Category(Option<Category>),
+    GeoOnly(bool),
+    ClearFilter,
+    /// Enter in the search box.
+    OpenFirst,
     Select(ChartEntry),
     Loaded(Result<Arc<ChartLoad>, String>),
 
@@ -105,6 +130,7 @@ pub struct State {
     pub list_icao: String,
     pub list: Vec<ChartEntry>,
     pub list_busy: bool,
+    pub filter: Filter,
 
     pub selected: Option<String>,
     pub loading: Option<String>,
@@ -125,6 +151,13 @@ pub struct State {
     pub error: Option<String>,
 }
 
+fn list_top() -> Task<Msg> {
+    scrollable::scroll_to(
+        scrollable::Id::new(LIST_ID),
+        scrollable::AbsoluteOffset::default(),
+    )
+}
+
 impl State {
     pub fn new(client_id: String, redirect_port: u16, xp_host: String, xp_port: u16) -> Self {
         let client_id = if client_id.trim().is_empty() {
@@ -141,6 +174,7 @@ impl State {
             list_icao: String::new(),
             list: Vec::new(),
             list_busy: false,
+            filter: Filter::default(),
             selected: None,
             loading: None,
             open: None,
@@ -191,12 +225,8 @@ impl State {
         });
         self.icao = "EGLL".into();
         self.list_icao = "EGLL".into();
-        let entry = |id: &str, name: &str, category, geo| ChartEntry {
-            id: id.into(),
-            name: name.into(),
-            code: String::new(),
-            category,
-            georeferenced: geo,
+        let entry = |id: &str, name: &str, category, geo| {
+            ChartEntry::new(id.into(), name.into(), String::new(), category, geo)
         };
         use chartfox::Category::*;
         self.list = vec![
@@ -207,7 +237,11 @@ impl State {
             entry("5", "STAR BIG 2E", Arrival, false),
             entry("6", "ILS/DME RWY 27L", Approach, true),
             entry("7", "RNP RWY 09L", Approach, false),
+            entry("8", "ILS/DME RWY 09L", Approach, true),
+            entry("9", "RNP RWY 27L/R", Approach, false),
+            entry("10", "Aerodrome obstacle chart", Reference, false),
         ];
+        chartfox::sort_charts(&mut self.list);
         self.selected = Some("demo".into());
         self.book.open("demo");
         self.open = Some(Open {
@@ -246,6 +280,13 @@ impl State {
 
     pub fn signed_in(&self) -> bool {
         self.token.as_ref().is_some_and(Token::is_present)
+    }
+
+    /// Charts that pass the filter, in list order.
+    pub fn shown(&self) -> impl Iterator<Item = &ChartEntry> {
+        self.list.iter().filter(|c| {
+            self.filter.category.is_none_or(|wanted| wanted == c.category) && self.filter.admits(c)
+        })
     }
 
     pub fn has_client_id(&self) -> bool {
@@ -339,6 +380,7 @@ impl State {
                 self.token = None;
                 self.list.clear();
                 self.list_icao.clear();
+                self.filter = Filter::default();
                 self.open = None;
                 self.selected = None;
                 Task::none()
@@ -377,16 +419,41 @@ impl State {
                 match outcome {
                     Ok(list) => {
                         self.token = Some(list.token.clone());
+                        // A filter belongs to the airport it was typed for.
+                        if self.list_icao != list.icao {
+                            self.filter = Filter::default();
+                        }
                         self.list_icao = list.icao.clone();
                         self.list = list.charts.clone();
                         if self.list.is_empty() {
                             self.error =
                                 Some(format!("ChartFox has no charts for {}.", list.icao));
                         }
+                        return list_top();
                     }
                     Err(e) => self.fail(e),
                 }
                 Task::none()
+            }
+            Msg::Query(value) => {
+                self.filter.query = value;
+                list_top()
+            }
+            Msg::Category(category) => {
+                self.filter.category = category;
+                list_top()
+            }
+            Msg::GeoOnly(on) => {
+                self.filter.geo_only = on;
+                list_top()
+            }
+            Msg::ClearFilter => {
+                self.filter = Filter::default();
+                list_top()
+            }
+            Msg::OpenFirst => {
+                let first = self.shown().next().cloned();
+                first.map_or_else(Task::none, |entry| self.update(Msg::Select(entry)))
             }
             Msg::Select(entry) => {
                 let Some(token) = self.token.clone() else {

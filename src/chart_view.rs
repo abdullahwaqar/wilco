@@ -11,7 +11,7 @@ use iced::{keyboard, mouse, Color, Element, Length, Point, Rectangle, Renderer, 
 
 use crate::annotate::{self, Ink, Kind, Pt, Tool};
 use crate::chartfox::{self, Category};
-use crate::charts::{Camera, Link, Msg, Open, State, MAX_SCALE, MIN_SCALE};
+use crate::charts::{Camera, Link, Msg, Open, State, LIST_ID, MAX_SCALE, MIN_SCALE};
 use crate::icons::{self, Icon};
 use crate::style::{self, size};
 
@@ -227,60 +227,144 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
         return stack.into();
     }
 
+    stack = stack.push(filter_bar(state));
+
     let mut list = Column::new().spacing(16);
+    let mut shown = 0;
     for category in Category::ORDER {
-        let entries: Vec<_> = state
-            .list
-            .iter()
-            .filter(|c| c.category == category)
-            .collect();
+        let entries: Vec<_> = state.shown().filter(|c| c.category == category).collect();
         if entries.is_empty() {
             continue;
         }
-        let mut group = Column::new().spacing(2).push(
-            container(eyebrow(&format!("{} · {}", category.label(), entries.len())))
-                .padding(style::pad(0.0, 8.0)),
-        );
-        group = group.push(Space::new(Length::Shrink, Length::Fixed(4.0)));
+        shown += entries.len();
+        let mut group = Column::new().spacing(2);
+        // With one category picked, its tab already says what this is.
+        if state.filter.category.is_none() {
+            group = group.push(
+                container(
+                    text(format!("{} · {}", category.label().to_uppercase(), entries.len()))
+                        .size(size::CAPTION)
+                        .color(style::category(category)),
+                )
+                .padding(iced::Padding {
+                    bottom: 4.0,
+                    ..style::pad(0.0, 8.0)
+                }),
+            );
+        }
         for entry in entries {
             group = group.push(chart_row(state, entry));
         }
         list = list.push(group);
     }
 
-    stack = stack.push(
-        row![
-            text(format!("{} charts", state.list.len()))
-                .size(size::CAPTION)
-                .color(style::SUBTLE),
-            Space::new(Length::Fill, Length::Shrink),
-            text(format!(
-                "{} GEO",
-                state.list.iter().filter(|c| c.georeferenced).count()
-            ))
+    if shown == 0 {
+        return stack
+            .push(
+                column![
+                    text("No charts match.").size(size::BODY).color(style::MUTED),
+                    button(text("Show all charts").size(size::SMALL))
+                        .style(style::secondary)
+                        .padding(style::pad(6.0, 10.0))
+                        .on_press(Msg::ClearFilter),
+                ]
+                .spacing(10),
+            )
+            .into();
+    }
+
+    stack
+        .push(
+            scrollable(list)
+                .id(scrollable::Id::new(LIST_ID))
+                .height(Length::Fill)
+                .direction(style::gutter())
+                .style(style::scroller),
+        )
+        .into()
+}
+
+/// Search box, category tabs and the GEO switch above the chart list.
+fn filter_bar(state: &State) -> Element<'_, Msg> {
+    let filter = &state.filter;
+
+    let mut search = row![text_input("Search name, runway or type", &filter.query)
+        .on_input(Msg::Query)
+        .on_submit(Msg::OpenFirst)
+        .padding(style::pad(8.0, 10.0))
+        .size(size::BODY)
+        .width(Length::Fill)
+        .style(style::input)]
+    .spacing(6)
+    .align_y(Vertical::Center);
+    if !filter.query.is_empty() {
+        search = search.push(tool(Icon::Close, Some(Msg::Query(String::new()))));
+    }
+
+    // Tabs stay put while typing; only their counts follow the search.
+    let matching = state.list.iter().filter(|c| filter.admits(c)).count();
+    let mut tabs = row![category_tab(None, matching, filter.category.is_none())].spacing(4);
+    for category in Category::ORDER {
+        if state.list.iter().any(|c| c.category == category) {
+            let count = state
+                .list
+                .iter()
+                .filter(|c| c.category == category && filter.admits(c))
+                .count();
+            tabs = tabs.push(category_tab(
+                Some(category),
+                count,
+                filter.category == Some(category),
+            ));
+        }
+    }
+
+    let summary = row![
+        text(format!("{} of {} charts", state.shown().count(), state.list.len()))
             .size(size::CAPTION)
-            .color(style::SUBTLE),
+            .color(style::SUBTLE)
+            .width(Length::Fill),
+        checkbox("GEO only", filter.geo_only)
+            .on_toggle(Msg::GeoOnly)
+            .size(14)
+            .spacing(6)
+            .text_size(size::SMALL)
+            .style(style::toggle),
+    ]
+    .align_y(Vertical::Center);
+
+    column![search, tabs, summary].spacing(8).into()
+}
+
+fn category_tab(category: Option<Category>, count: usize, selected: bool) -> Element<'static, Msg> {
+    let accent = category.map_or(style::TEXT, style::category);
+    button(
+        column![
+            text(category.map_or("ALL", Category::short))
+                .size(size::CAPTION)
+                .color(if count == 0 { style::FAINT } else { accent }),
+            text(count.to_string()).size(size::SMALL),
         ]
-        .padding(style::pad(0.0, 8.0)),
-    );
-    stack = stack.push(
-        scrollable(list)
-            .height(Length::Fill)
-            .direction(style::gutter())
-            .style(style::scroller),
-    );
-    stack.into()
+        .spacing(1)
+        .width(Length::Fill)
+        .align_x(Horizontal::Center),
+    )
+    .style(style::chip(selected))
+    .padding(style::pad(5.0, 0.0))
+    .width(Length::Fill)
+    .on_press(Msg::Category(category))
+    .into()
 }
 
 fn chart_row<'a>(state: &'a State, entry: &'a chartfox::ChartEntry) -> Element<'a, Msg> {
     let selected = state.selected.as_deref() == Some(entry.id.as_str());
     let loading = state.loading.as_deref() == Some(entry.id.as_str());
+    let accent = style::category(entry.category);
 
-    let mut title = column![text(&entry.name)
-        .size(size::BODY)
-        .color(if selected { style::TEXT } else { style::MUTED })]
-    .spacing(2)
-    .width(Length::Fill);
+    // The name takes its colour from the button, so it brightens on hover.
+    let mut title = column![text(&entry.name).size(size::BODY)]
+        .spacing(2)
+        .width(Length::Fill);
     if loading {
         title = title.push(text("Loading…").size(size::CAPTION).color(style::CYAN));
     } else if !entry.code.is_empty() && entry.code != entry.name {
@@ -291,7 +375,26 @@ fn chart_row<'a>(state: &'a State, entry: &'a chartfox::ChartEntry) -> Element<'
         );
     }
 
-    let mut line = row![title].spacing(8).align_y(Vertical::Center);
+    let mut line = row![container(Space::new(Length::Fixed(3.0), Length::Fixed(18.0)))
+        .style(style::swatch(accent))]
+    .spacing(8)
+    .align_y(Vertical::Center);
+    if let Some(runway) = &entry.runway {
+        // One width for single runways, so the names line up.
+        let width = if runway.contains('/') {
+            Length::Shrink
+        } else {
+            Length::Fixed(36.0)
+        };
+        line = line.push(
+            container(text(runway).size(size::CAPTION).color(accent))
+                .style(style::badge(accent))
+                .padding(style::pad(1.0, 5.0))
+                .width(width)
+                .align_x(Horizontal::Center),
+        );
+    }
+    line = line.push(title);
     if entry.georeferenced {
         line = line.push(geo_badge());
     }

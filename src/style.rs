@@ -49,6 +49,20 @@ pub const MONO: Font = UI;
 /// readout does not shimmy as it updates.
 pub const NUMERIC: Font = Font::MONOSPACE;
 
+/// Chart category accents. GEO green, warning amber and error red are taken,
+/// so these stay clear of them.
+pub fn category(category: crate::chartfox::Category) -> Color {
+    use crate::chartfox::Category;
+    match category {
+        Category::Ground => CYAN,
+        Category::Departure => MAGENTA,
+        Category::Arrival => rgb!(0x4c, 0xc9, 0xc9),
+        Category::Approach => rgb!(0xf0, 0x9a, 0x5a),
+        Category::Reference => rgb!(0xa9, 0x9b, 0xf0),
+        Category::Other => MUTED,
+    }
+}
+
 /// Drawing inks: each holds at least 3:1 against white chart paper.
 pub fn ink(ink: crate::annotate::Ink) -> Color {
     use crate::annotate::Ink;
