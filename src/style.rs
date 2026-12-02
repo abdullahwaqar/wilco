@@ -49,6 +49,17 @@ pub const MONO: Font = UI;
 /// readout does not shimmy as it updates.
 pub const NUMERIC: Font = Font::MONOSPACE;
 
+/// Drawing inks: each holds at least 3:1 against white chart paper.
+pub fn ink(ink: crate::annotate::Ink) -> Color {
+    use crate::annotate::Ink;
+    match ink {
+        Ink::Green => rgb!(0x12, 0x8a, 0x45),
+        Ink::Blue => rgb!(0x1f, 0x6f, 0xe0),
+        Ink::Orange => rgb!(0xd0, 0x6a, 0x00),
+        Ink::Red => rgb!(0xd9, 0x30, 0x30),
+    }
+}
+
 /// Type scale. Each role is one decision; nothing in the UI should sit
 /// outside it.
 pub mod size {
@@ -595,6 +606,18 @@ pub fn list_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::St
             },
             shadow: shadow_none(),
         }
+    }
+}
+
+/// Ink sample in the drawing toolbar.
+pub fn swatch(colour: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_t| container::Style {
+        background: Some(Background::Color(colour)),
+        border: Border {
+            radius: 7.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
     }
 }
 

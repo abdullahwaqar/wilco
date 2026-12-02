@@ -7,8 +7,9 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{
     button, checkbox, column, container, row, scrollable, text, text_input, Column, Space,
 };
-use iced::{mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{keyboard, mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
+use crate::annotate::{self, Ink, Kind, Pt, Tool};
 use crate::chartfox::{self, Category};
 use crate::charts::{Camera, Link, Msg, Open, State, MAX_SCALE, MIN_SCALE};
 use crate::icons::{self, Icon};
@@ -408,6 +409,15 @@ fn stage(state: &State) -> Element<'_, Msg> {
             Space::new(Length::Shrink, Length::Shrink).into()
         },
         tool_toggle(
+            Icon::Pen,
+            "Draw",
+            state.book.tool.is_some(),
+            Some(Msg::Tool(match state.book.tool {
+                Some(_) => None,
+                None => Some(Tool::Route),
+            })),
+        ),
+        tool_toggle(
             Icon::Crosshair,
             "Follow",
             state.follow,
@@ -487,9 +497,14 @@ fn stage(state: &State) -> Element<'_, Msg> {
     .spacing(12)
     .align_y(Vertical::Center);
 
+    let mut header = column![toolbar].spacing(10);
+    if let Some(tool) = state.book.tool {
+        header = header.push(drawing_bar(state, tool));
+    }
+
     container(
         column![
-            container(toolbar).padding(style::pad(10.0, 14.0)),
+            container(header).padding(style::pad(10.0, 14.0)),
             container(canvas)
                 .style(style::canvas_well)
                 .width(Length::Fill)
@@ -501,6 +516,54 @@ fn stage(state: &State) -> Element<'_, Msg> {
     .style(style::stage)
     .width(Length::Fill)
     .height(Length::Fill)
+    .into()
+}
+
+/// Second toolbar row, shown while drawing.
+fn drawing_bar(state: &State, tool_now: Tool) -> Element<'_, Msg> {
+    let pick = |icon, label, tool| {
+        tool_toggle(icon, label, tool_now == tool, Some(Msg::Tool(Some(tool))))
+    };
+    let inks = Ink::ALL.into_iter().fold(row![].spacing(4), |r, ink| {
+        r.push(
+            button(
+                container(Space::new(Length::Fixed(14.0), Length::Fixed(14.0)))
+                    .style(style::swatch(style::ink(ink))),
+            )
+            .style(style::chip(state.book.ink == ink))
+            .padding(7)
+            .on_press(Msg::Ink(ink)),
+        )
+    });
+    let hint = match tool_now {
+        Tool::Route => "Click along the taxiways. Double-click or Esc ends the route.",
+        Tool::Pen => "Drag to draw.",
+        Tool::Highlighter => "Drag along a taxiway to mark it.",
+        Tool::Eraser => "Click or drag over a drawing to remove it.",
+    };
+    column![
+        row![
+            pick(Icon::Route, "Route", Tool::Route),
+            pick(Icon::Pen, "Pen", Tool::Pen),
+            pick(Icon::Highlighter, "Highlight", Tool::Highlighter),
+            pick(Icon::Eraser, "Erase", Tool::Eraser),
+            Space::new(Length::Fixed(6.0), Length::Shrink),
+            inks,
+            Space::new(Length::Fill, Length::Shrink),
+            tool(Icon::Undo, state.book.can_undo().then_some(Msg::Undo)),
+            tool(Icon::Redo, state.book.can_redo().then_some(Msg::Redo)),
+            tool(
+                Icon::Trash,
+                (!state.book.strokes().is_empty()).then_some(Msg::ClearDrawings),
+            ),
+        ]
+        .spacing(4)
+        .align_y(Vertical::Center),
+        text(format!("{hint} Right-drag pans, scroll zooms."))
+            .size(size::CAPTION)
+            .color(style::SUBTLE),
+    ]
+    .spacing(6)
     .into()
 }
 
@@ -611,7 +674,7 @@ struct Aircraft {
 enum Layer {
     /// The chart image only. Never takes input.
     Sheet,
-    /// Trail, aircraft and pointer readout, plus all pan/zoom input.
+    /// Drawings, trail, aircraft and pointer readout, plus all pan/zoom input.
     Overlay,
 }
 
@@ -621,6 +684,7 @@ struct Viewer<'a> {
     camera: Camera,
     aircraft: Option<Aircraft>,
     trail: Vec<(f32, f32)>,
+    book: &'a annotate::Book,
 }
 
 impl<'a> Viewer<'a> {
@@ -649,6 +713,7 @@ impl<'a> Viewer<'a> {
             camera: state.camera,
             aircraft,
             trail,
+            book: &state.book,
         }
     }
 
@@ -687,19 +752,149 @@ impl<'a> Viewer<'a> {
             cy + (p.y - bounds.height / 2.0) / zoom,
         )
     }
+
+    /// Screen point as fractions of the chart, the unit drawings use.
+    fn to_fraction(&self, bounds: Size, p: Point) -> Pt {
+        let (x, y) = self.to_chart(bounds, p);
+        let chart = self.chart_size();
+        (x / chart.width, y / chart.height)
+    }
+
+    /// Screen pixels as a fraction of chart height at the current zoom.
+    fn reach(&self, bounds: Size, pixels: f32) -> f32 {
+        pixels / (self.zoom(bounds, self.camera.scale) * self.chart_size().height)
+    }
+
+    fn draw_stroke(&self, frame: &mut Frame, kind: Kind, ink: Ink, width: f32, points: &[Pt]) {
+        let size = frame.size();
+        let chart = self.chart_size();
+        let screen: Vec<Point> = points
+            .iter()
+            .map(|&(x, y)| self.to_screen(size, (x * chart.width, y * chart.height)))
+            .collect();
+        let Some((&first, rest)) = screen.split_first() else {
+            return;
+        };
+        // Freehand ink is part of the chart and scales with it; routes stay
+        // readable at any zoom.
+        let scaled = width * chart.height * self.zoom(size, self.camera.scale);
+        let (width, colour) = match kind {
+            Kind::Route => (ROUTE_WIDTH, style::ink(ink)),
+            Kind::Pen => (scaled.max(1.5), style::ink(ink)),
+            Kind::Highlighter => (scaled.max(4.0), Color { a: 0.38, ..style::ink(ink) }),
+        };
+        if rest.is_empty() {
+            frame.fill(&Path::circle(first, width / 2.0), colour);
+            return;
+        }
+        let path = Path::new(|b| {
+            b.move_to(first);
+            for &p in rest {
+                b.line_to(p);
+            }
+        });
+        let line = |width, colour| {
+            Stroke::default()
+                .with_width(width)
+                .with_color(colour)
+                .with_line_cap(canvas::LineCap::Round)
+                .with_line_join(canvas::LineJoin::Round)
+        };
+        if kind == Kind::Route {
+            frame.stroke(&path, line(width + 3.0, Color { a: 0.8, ..Color::WHITE }));
+        }
+        frame.stroke(&path, line(width, colour));
+    }
+
+    /// Start dot and direction arrow of a route.
+    fn draw_route_ends(&self, frame: &mut Frame, ink: Ink, points: &[Pt]) {
+        let size = frame.size();
+        let chart = self.chart_size();
+        let at = |&(x, y): &Pt| self.to_screen(size, (x * chart.width, y * chart.height));
+        let Some(start) = points.first().map(at) else {
+            return;
+        };
+        frame.fill(&Path::circle(start, 7.0), Color::WHITE);
+        frame.fill(&Path::circle(start, 5.0), style::ink(ink));
+        if let [.., before, last] = points {
+            let (before, tip) = (at(before), at(last));
+            let heading = (tip.x - before.x).atan2(before.y - tip.y);
+            let (s, c) = heading.sin_cos();
+            let pt = |x: f32, y: f32| Point::new(tip.x + x * c - y * s, tip.y + x * s + y * c);
+            let head = Path::new(|b| {
+                b.move_to(pt(0.0, -12.0));
+                b.line_to(pt(9.0, 6.0));
+                b.line_to(pt(-9.0, 6.0));
+                b.close();
+            });
+            frame.stroke(
+                &head,
+                Stroke::default()
+                    .with_width(3.0)
+                    .with_color(Color::WHITE)
+                    .with_line_join(canvas::LineJoin::Round),
+            );
+            frame.fill(&head, style::ink(ink));
+        }
+    }
+
+    fn draw_drawings(&self, frame: &mut Frame, gesture: &Gesture, cursor: Option<Point>) {
+        let size = frame.size();
+        let strokes = self.book.strokes();
+        for (i, s) in strokes.iter().enumerate() {
+            let open = self.book.route_open() && i + 1 == strokes.len();
+            if let (true, Some(Tool::Route), Some(p), Some(&last)) =
+                (open, self.book.tool, cursor, s.points.last())
+            {
+                // Preview of the leg the next click would add.
+                self.draw_stroke(frame, s.kind, s.ink, s.width, &[last, self.to_fraction(size, p)]);
+            }
+            self.draw_stroke(frame, s.kind, s.ink, s.width, &s.points);
+            if s.kind == Kind::Route {
+                self.draw_route_ends(frame, s.ink, &s.points);
+            }
+        }
+        if let Gesture::Ink { stroke, .. } = gesture {
+            self.draw_stroke(frame, stroke.kind, stroke.ink, stroke.width, &stroke.points);
+        }
+    }
 }
 
+/// On-screen widths, in pixels. Pen and highlighter are converted to chart
+/// units when the stroke starts.
+const ROUTE_WIDTH: f32 = 4.5;
+const PEN_WIDTH: f32 = 3.0;
+const HIGHLIGHTER_WIDTH: f32 = 16.0;
+/// How close a click must land to count as "on" something.
+const ERASER_REACH: f32 = 8.0;
+const DOUBLE_CLICK_REACH: f32 = 6.0;
+/// Freehand points closer together than this are dropped.
+const INK_SPACING: f32 = 2.0;
+
+/// What the held mouse button is doing.
 #[derive(Default)]
-pub struct Drag {
-    from: Option<(Point, (f32, f32))>,
+pub enum Gesture {
+    #[default]
+    None,
+    Pan {
+        button: mouse::Button,
+        start: Point,
+        center: (f32, f32),
+    },
+    Ink {
+        chart: String,
+        last: Point,
+        stroke: annotate::Stroke,
+    },
+    Erase,
 }
 
 impl canvas::Program<Msg> for Viewer<'_> {
-    type State = Drag;
+    type State = Gesture;
 
     fn update(
         &self,
-        drag: &mut Drag,
+        gesture: &mut Gesture,
         event: canvas::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
@@ -711,27 +906,114 @@ impl canvas::Program<Msg> for Viewer<'_> {
         let size = bounds.size();
 
         match event {
-            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                if let Some(p) = cursor.position_in(bounds) {
-                    drag.from = Some((p, self.center()));
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(button)) => {
+                let Some(p) = cursor.position_in(bounds) else {
+                    return (Status::Ignored, None);
+                };
+                // One gesture at a time: a second button must not cut a
+                // stroke short.
+                if !matches!(gesture, Gesture::None) {
                     return (Status::Captured, None);
                 }
+                let at = self.to_fraction(size, p);
+                let (kind, width) = match (button, self.book.tool) {
+                    (mouse::Button::Left, Some(Tool::Route)) => {
+                        let radius = self.reach(size, DOUBLE_CLICK_REACH);
+                        return (Status::Captured, Some(Msg::RoutePoint { at, radius }));
+                    }
+                    (mouse::Button::Left, Some(Tool::Eraser)) => {
+                        *gesture = Gesture::Erase;
+                        let radius = self.reach(size, ERASER_REACH);
+                        return (Status::Captured, Some(Msg::Erase { at, radius }));
+                    }
+                    (mouse::Button::Left, Some(Tool::Pen)) => (Kind::Pen, PEN_WIDTH),
+                    (mouse::Button::Left, Some(Tool::Highlighter)) => {
+                        (Kind::Highlighter, HIGHLIGHTER_WIDTH)
+                    }
+                    (mouse::Button::Left | mouse::Button::Right | mouse::Button::Middle, _) => {
+                        *gesture = Gesture::Pan {
+                            button,
+                            start: p,
+                            center: self.center(),
+                        };
+                        return (Status::Captured, None);
+                    }
+                    _ => return (Status::Ignored, None),
+                };
+                *gesture = Gesture::Ink {
+                    chart: self.open.chart.id.clone(),
+                    last: p,
+                    stroke: annotate::Stroke {
+                        kind,
+                        ink: self.book.ink,
+                        width: self.reach(size, width),
+                        points: vec![at],
+                    },
+                };
+                return (Status::Captured, None);
             }
-            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if drag.from.take().is_some() {
-                    return (Status::Captured, None);
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(released)) => {
+                let held = match gesture {
+                    Gesture::None => return (Status::Ignored, None),
+                    Gesture::Pan { button, .. } => *button,
+                    Gesture::Ink { .. } | Gesture::Erase => mouse::Button::Left,
+                };
+                if released != held {
+                    return (Status::Ignored, None);
                 }
+                let message = match std::mem::take(gesture) {
+                    Gesture::Ink { chart, stroke, .. } => Some(Msg::Stroke(chart, stroke)),
+                    _ => None,
+                };
+                return (Status::Captured, message);
             }
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                if let (Some((start, center)), Some(p)) = (drag.from, cursor.position_from(bounds.position())) {
-                    let zoom = self.zoom(size, self.camera.scale);
-                    let moved = p - start;
-                    let camera = Camera {
-                        scale: self.camera.scale,
-                        center: Some((center.0 - moved.x / zoom, center.1 - moved.y / zoom)),
-                    };
-                    return (Status::Captured, Some(Msg::Camera(camera)));
+                let Some(p) = cursor.position_from(bounds.position()) else {
+                    return (Status::Ignored, None);
+                };
+                match gesture {
+                    Gesture::None => {}
+                    Gesture::Pan { start, center, .. } => {
+                        let zoom = self.zoom(size, self.camera.scale);
+                        let moved = p - *start;
+                        let camera = Camera {
+                            scale: self.camera.scale,
+                            center: Some((center.0 - moved.x / zoom, center.1 - moved.y / zoom)),
+                        };
+                        return (Status::Captured, Some(Msg::Camera(camera)));
+                    }
+                    Gesture::Ink { last, stroke, .. } => {
+                        if p.distance(*last) >= INK_SPACING {
+                            *last = p;
+                            stroke.points.push(self.to_fraction(size, p));
+                        }
+                        return (Status::Captured, None);
+                    }
+                    Gesture::Erase => {
+                        let at = self.to_fraction(size, p);
+                        let radius = self.reach(size, ERASER_REACH);
+                        return (Status::Captured, Some(Msg::Erase { at, radius }));
+                    }
                 }
+            }
+            // Only with the pointer on the chart, so shortcuts typed into
+            // the sidebar fields stay there.
+            canvas::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
+                if self.book.tool.is_some() && cursor.is_over(bounds) =>
+            {
+                let message = match key.as_ref() {
+                    keyboard::Key::Named(keyboard::key::Named::Escape) => Msg::FinishRoute,
+                    keyboard::Key::Character("z" | "Z") if modifiers.command() => {
+                        if modifiers.shift() {
+                            Msg::Redo
+                        } else {
+                            Msg::Undo
+                        }
+                    }
+                    keyboard::Key::Character("y") if modifiers.command() => Msg::Redo,
+                    _ => return (Status::Ignored, None),
+                };
+                return (Status::Captured, Some(message));
             }
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let Some(p) = cursor.position_in(bounds) else {
@@ -764,7 +1046,7 @@ impl canvas::Program<Msg> for Viewer<'_> {
 
     fn draw(
         &self,
-        _drag: &Drag,
+        gesture: &Gesture,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
@@ -793,6 +1075,8 @@ impl canvas::Program<Msg> for Viewer<'_> {
             frame.draw_image(sheet, canvas::Image::new(self.open.handle.clone()));
             return vec![frame.into_geometry()];
         }
+
+        self.draw_drawings(&mut frame, gesture, cursor.position_in(bounds));
 
         // Taxi trail.
         if self.trail.len() > 1 {
@@ -871,11 +1155,13 @@ impl canvas::Program<Msg> for Viewer<'_> {
         vec![frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, drag: &Drag, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn mouse_interaction(&self, gesture: &Gesture, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         if self.layer == Layer::Sheet {
             mouse::Interaction::default()
-        } else if drag.from.is_some() {
+        } else if matches!(gesture, Gesture::Pan { .. }) {
             mouse::Interaction::Grabbing
+        } else if cursor.is_over(bounds) && self.book.tool.is_some() {
+            mouse::Interaction::Crosshair
         } else if cursor.is_over(bounds) {
             mouse::Interaction::Grab
         } else {

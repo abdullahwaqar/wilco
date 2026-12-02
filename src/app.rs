@@ -12,7 +12,7 @@ use crate::simbrief::{self, Ofp};
 use crate::style;
 use crate::views;
 
-pub const APP_VERSION: &str = "1.0.6";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);
 const ERROR_THROTTLE: Duration = Duration::from_secs(300);
 const MAX_LOG_LINES: usize = 600;
