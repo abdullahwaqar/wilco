@@ -138,6 +138,19 @@ Georeferencing on ChartFox is crowd-sourced, so not every chart has it yet. You 
 
 Chart data powered by ChartFox. Not for real-world navigation.
 
+### Map
+
+A moving map of your flight: your X-Plane aircraft on a world map, the track you've flown behind it, and your SimBrief route.
+
+- Tick **Show my aircraft**. It uses the same X-Plane connection as Charts, so there's nothing extra to set up. **Follow** keeps you centred at whatever zoom you pick.
+- Load an OFP and the route appears with its fixes labelled. **Route** fits the whole route on screen; **Aircraft** zooms in on you.
+- **Navaids** shows VOR, DME and NDB stations within about 40 NM of your route and 80 NM of your aircraft. Hover one for its frequency and name. The first time, wilco downloads the list (about 1.5 MB) and refreshes it every 30 days.
+- **Style** switches the map between Dark, Light, Voyager, Topographic and Standard OpenStreetMap.
+
+Drag with the left or middle mouse button to pan. Scroll or use the touchpad to zoom. Map tiles are saved on your computer as you browse.
+
+Maps © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, with styles by [CARTO](https://carto.com/attributions) and [OpenTopoMap](https://opentopomap.org). Navaids from [OurAirports](https://ourairports.com) (public domain), which isn't updated every AIRAC cycle. Not for real-world navigation.
+
 ## Utilities
 
 ### Code lookup

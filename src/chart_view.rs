@@ -43,7 +43,7 @@ fn sidebar<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> Eleme
     // already fills the height; the short sign-in card needs a spacer.
     let mut sections = column![body].spacing(24).height(Length::Fill);
     if !state.signed_in() {
-        sections = sections.push(Space::new(Length::Shrink, Length::Fill));
+        sections = sections.push(Space::new().width(Length::Shrink).height(Length::Fill));
     }
     sections = sections.push(xplane_section(state));
     if state.signed_in() {
@@ -285,7 +285,7 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
     stack
         .push(
             scrollable(list)
-                .id(scrollable::Id::new(LIST_ID))
+                .id(iced::widget::Id::new(LIST_ID))
                 .height(Length::Fill)
                 .direction(style::gutter())
                 .style(style::scroller),
@@ -337,7 +337,8 @@ fn filter_bar(state: &State) -> Element<'_, Msg> {
         .size(size::CAPTION)
         .color(style::SUBTLE)
         .width(Length::Fill),
-        checkbox("GEO only", filter.geo_only)
+        checkbox(filter.geo_only)
+            .label("GEO only")
             .on_toggle(Msg::GeoOnly)
             .size(14)
             .spacing(6)
@@ -384,9 +385,12 @@ fn chart_row<'a>(state: &'a State, entry: &'a chartfox::ChartEntry) -> Element<'
         title = title.push(text(&entry.code).size(size::CAPTION).color(style::SUBTLE));
     }
 
-    let mut line = row![
-        container(Space::new(Length::Fixed(3.0), Length::Fixed(18.0))).style(style::swatch(accent))
-    ]
+    let mut line = row![container(
+        Space::new()
+            .width(Length::Fixed(3.0))
+            .height(Length::Fixed(18.0))
+    )
+    .style(style::swatch(accent))]
     .spacing(8)
     .align_y(Vertical::Center);
     if let Some(runway) = &entry.runway {
@@ -428,13 +432,14 @@ fn xplane_section(state: &State) -> Element<'_, Msg> {
     let mut stack = column![
         row![
             eyebrow("X-Plane position"),
-            Space::new(Length::Fill, Length::Shrink),
+            Space::new().width(Length::Fill).height(Length::Shrink),
             lamp(colour),
             text(status).size(size::SMALL).color(colour),
         ]
         .spacing(6)
         .align_y(Vertical::Center),
-        checkbox("Show my aircraft on charts", state.live)
+        checkbox(state.live)
+            .label("Show my aircraft on charts")
             .on_toggle(Msg::Live)
             .size(16)
             .text_size(size::BODY)
@@ -517,7 +522,10 @@ fn stage(state: &State) -> Element<'_, Msg> {
         if state.loading.is_some() {
             Element::from(text("Loading chart…").size(size::SMALL).color(style::CYAN))
         } else {
-            Space::new(Length::Shrink, Length::Shrink).into()
+            Space::new()
+                .width(Length::Shrink)
+                .height(Length::Shrink)
+                .into()
         },
         tool_toggle(
             Icon::Pen,
@@ -564,7 +572,7 @@ fn stage(state: &State) -> Element<'_, Msg> {
     // which keeps the zoomed chart inside its frame and draws the aircraft
     // above the image (inside one canvas, images paint over paths).
     let canvas = iced::widget::stack![
-        Space::new(Length::Fill, Length::Fill),
+        Space::new().width(Length::Fill).height(Length::Fill),
         Canvas::new(Viewer::new(state, open, Layer::Sheet))
             .width(Length::Fill)
             .height(Length::Fill),
@@ -609,7 +617,7 @@ fn stage(state: &State) -> Element<'_, Msg> {
 
     let footer = row![
         readout,
-        Space::new(Length::Fill, Length::Shrink),
+        Space::new().width(Length::Fill).height(Length::Shrink),
         button(text("Clear trail").size(size::SMALL))
             .style(style::ghost)
             .padding(style::pad(4.0, 8.0))
@@ -647,8 +655,12 @@ fn drawing_bar(state: &State, tool_now: Tool) -> Element<'_, Msg> {
     let inks = Ink::ALL.into_iter().fold(row![].spacing(4), |r, ink| {
         r.push(
             button(
-                container(Space::new(Length::Fixed(14.0), Length::Fixed(14.0)))
-                    .style(style::swatch(style::ink(ink))),
+                container(
+                    Space::new()
+                        .width(Length::Fixed(14.0))
+                        .height(Length::Fixed(14.0)),
+                )
+                .style(style::swatch(style::ink(ink))),
             )
             .style(style::chip(state.book.ink == ink))
             .padding(7)
@@ -667,9 +679,11 @@ fn drawing_bar(state: &State, tool_now: Tool) -> Element<'_, Msg> {
             pick(Icon::Pen, "Pen", Tool::Pen),
             pick(Icon::Highlighter, "Highlight", Tool::Highlighter),
             pick(Icon::Eraser, "Erase", Tool::Eraser),
-            Space::new(Length::Fixed(6.0), Length::Shrink),
+            Space::new()
+                .width(Length::Fixed(6.0))
+                .height(Length::Shrink),
             inks,
-            Space::new(Length::Fill, Length::Shrink),
+            Space::new().width(Length::Fill).height(Length::Shrink),
             tool(Icon::Undo2, state.book.can_undo().then_some(Msg::Undo)),
             tool(Icon::Redo2, state.book.can_redo().then_some(Msg::Redo)),
             tool(
@@ -771,9 +785,13 @@ fn caption(label: &str) -> Element<'static, Msg> {
 }
 
 fn lamp(colour: Color) -> Element<'static, Msg> {
-    container(Space::new(Length::Fixed(8.0), Length::Fixed(8.0)))
-        .style(style::lamp(colour))
-        .into()
+    container(
+        Space::new()
+            .width(Length::Fixed(8.0))
+            .height(Length::Fixed(8.0)),
+    )
+    .style(style::lamp(colour))
+    .into()
 }
 
 fn error_line(error: &str) -> Element<'_, Msg> {
@@ -1071,17 +1089,20 @@ pub enum Gesture {
     Erase,
 }
 
-impl canvas::Program<Msg> for Viewer<'_> {
-    type State = Memo;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Ignored,
+    Captured,
+}
 
-    fn update(
+impl Viewer<'_> {
+    fn react(
         &self,
         memo: &mut Memo,
         event: canvas::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
-    ) -> (canvas::event::Status, Option<Msg>) {
-        use canvas::event::Status;
+    ) -> (Status, Option<Msg>) {
         if self.layer == Layer::Sheet {
             return (Status::Ignored, None);
         }
@@ -1226,6 +1247,32 @@ impl canvas::Program<Msg> for Viewer<'_> {
         }
         (Status::Ignored, None)
     }
+}
+
+impl canvas::Program<Msg> for Viewer<'_> {
+    type State = Memo;
+
+    fn update(
+        &self,
+        memo: &mut Memo,
+        event: &canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Msg>> {
+        let pointer = matches!(event, canvas::Event::Mouse(_)) && cursor.is_over(bounds);
+        let (status, message) = self.react(memo, event.clone(), bounds, cursor);
+        // iced 0.14 only repaints a canvas on request; gestures, ink and the
+        // hover readout all live in `Memo`, so repaint on any pointer event.
+        let mut action = match message {
+            Some(message) => canvas::Action::publish(message),
+            None if status == Status::Captured || pointer => canvas::Action::request_redraw(),
+            None => return None,
+        };
+        if status == Status::Captured {
+            action = action.and_capture();
+        }
+        Some(action)
+    }
 
     fn draw(
         &self,
@@ -1343,7 +1390,7 @@ impl canvas::Program<Msg> for Viewer<'_> {
                     color: style::TEXT,
                     size: 12.0.into(),
                     font: style::NUMERIC,
-                    vertical_alignment: Vertical::Center,
+                    align_y: Vertical::Center,
                     ..Text::default()
                 });
             }

@@ -1,4 +1,4 @@
-use iced::widget::{button, checkbox, container, progress_bar, scrollable, text_input};
+use iced::widget::{button, checkbox, container, pick_list, progress_bar, scrollable, text_input};
 use iced::{Background, Border, Color, Font, Shadow, Theme, Vector};
 
 macro_rules! rgb {
@@ -84,21 +84,21 @@ pub fn sentence_case(label: &str) -> String {
 /// outside it.
 pub mod size {
     /// Eyebrows, captions, metadata. The floor: nothing renders smaller.
-    pub const CAPTION: u16 = 11;
+    pub const CAPTION: u32 = 11;
     /// Secondary UI text, small buttons, console lines.
-    pub const SMALL: u16 = 12;
+    pub const SMALL: u32 = 12;
     /// Default body and control text.
-    pub const BODY: u16 = 13;
+    pub const BODY: u32 = 13;
     /// Navigation, primary buttons, field values.
-    pub const LABEL: u16 = 14;
+    pub const LABEL: u32 = 14;
     /// Emphasised values (callsign, aircraft type).
-    pub const VALUE: u16 = 15;
+    pub const VALUE: u32 = 15;
     /// Section headings.
-    pub const HEADING: u16 = 20;
+    pub const HEADING: u32 = 20;
     /// Airport codes in the route header.
-    pub const DISPLAY: u16 = 26;
+    pub const DISPLAY: u32 = 26;
     /// The one hero number per view (installed AIRAC cycle).
-    pub const HERO: u16 = 34;
+    pub const HERO: u32 = 34;
 }
 
 // The native OFP document view is deliberately paper-toned rather than
@@ -131,6 +131,7 @@ pub fn theme() -> Theme {
             text: TEXT,
             primary: CYAN,
             success: GREEN,
+            warning: AMBER,
             danger: RED,
         },
     )
@@ -276,6 +277,7 @@ pub fn primary(_t: &Theme, status: button::Status) -> button::Style {
         button::Status::Disabled => (Color { a: 0.05, ..base }, FAINT),
     };
     button::Style {
+        snap: false,
         background: Some(Background::Color(bg)),
         text_color: fg,
         border: Border {
@@ -311,6 +313,7 @@ pub fn secondary(_t: &Theme, status: button::Status) -> button::Style {
         button::Status::Disabled => (Color { a: 0.4, ..RAISED }, HAIRLINE, FAINT),
     };
     button::Style {
+        snap: false,
         background: Some(Background::Color(bg)),
         text_color: fg,
         border: Border {
@@ -329,6 +332,7 @@ pub fn ghost(_t: &Theme, status: button::Status) -> button::Style {
         button::Status::Active => MUTED,
     };
     button::Style {
+        snap: false,
         background: None,
         text_color: fg,
         border: Border {
@@ -349,6 +353,7 @@ pub fn danger(_t: &Theme, status: button::Status) -> button::Style {
         button::Status::Disabled => (Color { a: 0.04, ..RED }, FAINT),
     };
     button::Style {
+        snap: false,
         background: Some(Background::Color(bg)),
         text_color: fg,
         border: Border {
@@ -366,6 +371,7 @@ pub fn nav(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_t, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
+            snap: false,
             background: Some(Background::Color(if selected {
                 Color { a: 0.10, ..MAGENTA }
             } else if hovered {
@@ -399,6 +405,7 @@ pub fn chip(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style 
     move |_t, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
+            snap: false,
             background: Some(Background::Color(if selected {
                 Color { a: 0.16, ..CYAN }
             } else if hovered {
@@ -427,7 +434,7 @@ pub fn input(_t: &Theme, status: text_input::Status) -> text_input::Style {
     let (bg, border) = match status {
         text_input::Status::Active => (SUNKEN, HAIRLINE),
         text_input::Status::Hovered => (SUNKEN, Color { a: 0.6, ..CYAN }),
-        text_input::Status::Focused => (SUNKEN, CYAN),
+        text_input::Status::Focused { .. } => (SUNKEN, CYAN),
         text_input::Status::Disabled => (Color { a: 0.5, ..SUNKEN }, HAIRLINE),
     };
     text_input::Style {
@@ -502,7 +509,7 @@ pub fn scroller(_t: &Theme, _status: scrollable::Status) -> scrollable::Style {
             radius: 0.0.into(),
         },
         scroller: scrollable::Scroller {
-            color: HAIRLINE,
+            background: Background::Color(HAIRLINE),
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
@@ -515,6 +522,16 @@ pub fn scroller(_t: &Theme, _status: scrollable::Status) -> scrollable::Style {
         vertical_rail: rail,
         horizontal_rail: rail,
         gap: None,
+        auto_scroll: scrollable::AutoScroll {
+            background: Background::Color(Color { a: 0.9, ..RAISED }),
+            border: Border {
+                color: HAIRLINE,
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            shadow: shadow_none(),
+            icon: TEXT,
+        },
     }
 }
 
@@ -523,6 +540,7 @@ pub fn scroller(_t: &Theme, _status: scrollable::Status) -> scrollable::Style {
 /// behind it, the way a printed sheet would.
 pub fn page(_t: &Theme) -> container::Style {
     container::Style {
+        snap: false,
         background: Some(Background::Color(PAPER)),
         text_color: Some(INK),
         border: Border {
@@ -589,6 +607,7 @@ pub fn page_row_alt(_t: &Theme) -> container::Style {
 
 pub fn tooltip_box(_t: &Theme) -> container::Style {
     container::Style {
+        snap: false,
         background: Some(Background::Color(RAISED)),
         text_color: Some(TEXT),
         border: Border {
@@ -610,6 +629,7 @@ pub fn list_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::St
     move |_t, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
+            snap: false,
             background: Some(Background::Color(if selected {
                 Color { a: 0.14, ..CYAN }
             } else if hovered {
@@ -668,5 +688,39 @@ pub fn canvas_well(_t: &Theme) -> container::Style {
             radius: 0.0.into(),
         },
         ..container::Style::default()
+    }
+}
+
+pub fn select(_t: &Theme, status: pick_list::Status) -> pick_list::Style {
+    let border = match status {
+        pick_list::Status::Active => HAIRLINE,
+        pick_list::Status::Hovered => Color { a: 0.6, ..CYAN },
+        pick_list::Status::Opened { .. } => CYAN,
+    };
+    pick_list::Style {
+        text_color: TEXT,
+        placeholder_color: FAINT,
+        handle_color: MUTED,
+        background: Background::Color(SUNKEN),
+        border: Border {
+            color: border,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+    }
+}
+
+pub fn select_menu(_t: &Theme) -> iced::overlay::menu::Style {
+    iced::overlay::menu::Style {
+        background: Background::Color(RAISED),
+        border: Border {
+            color: HAIRLINE,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        text_color: TEXT,
+        selected_text_color: TEXT,
+        selected_background: Background::Color(Color { a: 0.25, ..CYAN }),
+        shadow: shadow_none(),
     }
 }
