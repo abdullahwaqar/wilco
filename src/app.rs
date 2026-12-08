@@ -464,7 +464,7 @@ impl Wilco {
         }
 
         let mut tasks = vec![];
-        tasks.push(app.log(LogKind::Info, format!("WILCO {APP_VERSION} ready.")));
+        tasks.push(app.log(LogKind::Info, format!("wilco {APP_VERSION} ready.")));
         match loaded.imported_from {
             Some(path) => tasks.push(app.log(
                 LogKind::Good,
@@ -489,10 +489,10 @@ impl Wilco {
     pub fn title(&self) -> String {
         match &self.flight {
             Some(card) if !card.stale => format!(
-                "WILCO — {} {} · {} → {}",
+                "wilco — {} {} · {} → {}",
                 card.airline, card.number, card.origin, card.destination
             ),
-            _ => "WILCO — SimBrief & AIRAC console".to_string(),
+            _ => "wilco — SimBrief & AIRAC console".to_string(),
         }
     }
 
@@ -849,7 +849,7 @@ impl Wilco {
                 let note = if choice == self.graphics_running {
                     format!("Graphics: {choice}.")
                 } else {
-                    format!("Graphics: {choice}. Takes effect when WILCO restarts.")
+                    format!("Graphics: {choice}. Takes effect when wilco restarts.")
                 };
                 Task::batch([self.log(LogKind::Info, note), self.save_quietly()])
             }
@@ -1699,7 +1699,7 @@ fn desktop_notify(title: &str, body: &str) {
     let _ = notify_rust::Notification::new()
         .summary(title)
         .body(body)
-        .appname("WILCO")
+        .appname("wilco")
         .show();
 }
 

@@ -71,9 +71,9 @@ fn sidebar<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> Eleme
 fn connect_card(state: &State) -> Element<'_, Msg> {
     let explainer = if state.has_client_id() {
         "Sign in with your ChartFox account to browse airport charts. \
-         Your browser opens, you approve WILCO, and you come straight back."
+         Your browser opens, you approve wilco, and you come straight back."
     } else {
-        "WILCO needs a ChartFox client ID before it can sign you in. \
+        "wilco needs a ChartFox client ID before it can sign you in. \
          Request one from ChartFox, then paste it here."
     };
 

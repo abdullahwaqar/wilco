@@ -21,11 +21,7 @@ pub fn root(app: &Wilco) -> Element<'_, Message> {
 }
 
 fn rail(app: &Wilco) -> Element<'_, Message> {
-    let wordmark = column![
-        text("W I L C O").size(size::HEADING).color(style::TEXT),
-        text("simbrief · chartfox · navigraph").size(size::CAPTION).color(style::SUBTLE),
-    ]
-    .spacing(4);
+    let wordmark = text("wilco").size(size::HEADING).color(style::TEXT);
 
     let nav = column![
         nav_entry("Flightplans", app.tab == Tab::Flightplans, Tab::Flightplans),
@@ -2209,7 +2205,7 @@ fn settings_page(app: &Wilco) -> Element<'_, Message> {
         text("Saved. In use now.").size(size::CAPTION).color(style::SUBTLE)
     } else {
         text(format!(
-            "Saved. WILCO is still running on {} until you restart it.",
+            "Saved. wilco is still running on {} until you restart it.",
             app.graphics_running
         ))
         .size(size::CAPTION)
