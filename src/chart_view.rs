@@ -573,40 +573,39 @@ fn stage(state: &State) -> Element<'_, Msg> {
             .height(Length::Fill),
     ];
 
-    let readout: Element<'_, Msg> =
-        match (state.live, state.fix) {
-            (false, _) => text("Turn on “Show my aircraft” to see where you are.")
-                .size(size::SMALL)
-                .color(style::SUBTLE)
-                .into(),
-            (true, None) => text("Waiting for a position from X-Plane…")
-                .size(size::SMALL)
-                .color(style::SUBTLE)
-                .into(),
-            (true, Some(fix)) => {
-                let mut line = row![
-                    readout_value("GS", format!("{:>3.0} kt", fix.ground_speed)),
-                    readout_value("HDG", format!("{:03.0}°", fix.heading.rem_euclid(360.0))),
-                    readout_value("POS", format_position(fix.lat, fix.lon)),
-                ]
-                .spacing(18)
-                .align_y(Vertical::Center);
-                if !georef {
-                    line = line.push(
-                    text("This chart is not georeferenced, so the aircraft cannot be placed on it.")
+    let readout: Element<'_, Msg> = match (state.live, state.fix) {
+        (false, _) => text("Turn on “Show my aircraft” to see where you are.")
+            .size(size::SMALL)
+            .color(style::SUBTLE)
+            .into(),
+        (true, None) => text("Waiting for a position from X-Plane…")
+            .size(size::SMALL)
+            .color(style::SUBTLE)
+            .into(),
+        (true, Some(fix)) => {
+            let mut line = row![
+                readout_value("GS", format!("{:>3.0} kt", fix.ground_speed)),
+                readout_value("HDG", format!("{:03.0}°", fix.heading.rem_euclid(360.0))),
+                readout_value("POS", format_position(fix.lat, fix.lon)),
+            ]
+            .spacing(18)
+            .align_y(Vertical::Center);
+            if !georef {
+                line = line.push(
+                    text("ChartFox has no georeference for this chart, so your aircraft can't be placed on it. Only charts with a GEO badge can show it.")
                         .size(size::SMALL)
                         .color(style::AMBER),
                 );
-                } else if !can_follow {
-                    line = line.push(
-                        text("Aircraft is off this chart.")
-                            .size(size::SMALL)
-                            .color(style::AMBER),
-                    );
-                }
-                line.into()
+            } else if !can_follow {
+                line = line.push(
+                    text("Aircraft is off this chart.")
+                        .size(size::SMALL)
+                        .color(style::AMBER),
+                );
             }
-        };
+            line.into()
+        }
+    };
 
     let footer = row![
         readout,
