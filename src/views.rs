@@ -29,6 +29,7 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
         nav_entry("OFP Briefing", app.tab == Tab::Ofp, Tab::Ofp),
         nav_entry("OFP Document", app.tab == Tab::Document, Tab::Document),
         nav_entry("Charts", app.tab == Tab::Charts, Tab::Charts),
+        nav_entry("Map", app.tab == Tab::Map, Tab::Map),
         nav_entry("AIRAC", app.tab == Tab::Airac, Tab::Airac),
         utilities_group(app),
     ]
@@ -70,9 +71,11 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
     container(
         column![
             wordmark,
-            Space::new(Length::Fixed(0.0), Length::Fixed(20.0)),
+            Space::new()
+                .width(Length::Fixed(0.0))
+                .height(Length::Fixed(20.0)),
             nav,
-            Space::new(Length::Fill, Length::Fill),
+            Space::new().width(Length::Fill).height(Length::Fill),
             footer
         ]
         .spacing(6),
@@ -85,17 +88,19 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
 }
 
 fn nav_entry(label: &'static str, selected: bool, tab: Tab) -> Element<'static, Message> {
-    let marker =
-        container(Space::new(Length::Fixed(3.0), Length::Fixed(15.0))).style(move |_t: &Theme| {
-            container::Style {
-                background: Some(Background::Color(if selected {
-                    style::MAGENTA
-                } else {
-                    Color::TRANSPARENT
-                })),
-                ..container::Style::default()
-            }
-        });
+    let marker = container(
+        Space::new()
+            .width(Length::Fixed(3.0))
+            .height(Length::Fixed(15.0)),
+    )
+    .style(move |_t: &Theme| container::Style {
+        background: Some(Background::Color(if selected {
+            style::MAGENTA
+        } else {
+            Color::TRANSPARENT
+        })),
+        ..container::Style::default()
+    });
 
     button(
         row![marker, text(label).size(size::LABEL)]
@@ -167,6 +172,7 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
             Tab::Charts => {
                 crate::chart_view::tab(&app.charts, app.chart_airports()).map(Message::Charts)
             }
+            Tab::Map => crate::map_view::tab(&app.live_map, &app.charts),
             Tab::Utility(Utility::Codes) => {
                 crate::lookup_view::tab(&app.lookup).map(Message::Lookup)
             }
@@ -380,7 +386,8 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
     let auto = with_tip(
         row![
             icons::view::<Message>(Icon::RefreshCw, style::MUTED, 19.0),
-            checkbox("Auto-update", app.auto_update)
+            checkbox(app.auto_update)
+                .label("Auto-update")
                 .on_toggle(Message::ToggleAutoUpdate)
                 .size(16)
                 .text_size(size::BODY)
@@ -394,10 +401,17 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
 
     let head = row![
         id_field,
-        column![Space::new(Length::Fixed(0.0), Length::Fixed(16.0)), fetch],
-        Space::new(Length::Fill, Length::Fixed(0.0)),
         column![
-            Space::new(Length::Fixed(0.0), Length::Fixed(16.0)),
+            Space::new()
+                .width(Length::Fixed(0.0))
+                .height(Length::Fixed(16.0)),
+            fetch
+        ],
+        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
+        column![
+            Space::new()
+                .width(Length::Fixed(0.0))
+                .height(Length::Fixed(16.0)),
             row![auto, lamp(app.link.colour())]
                 .spacing(10)
                 .align_y(Vertical::Center)
@@ -475,7 +489,7 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
         .style(style::secondary)
         .padding(style::pad(8.0, 12.0))
         .on_press(Message::Save),
-        Space::new(Length::Fill, Length::Fixed(0.0)),
+        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
         text("Purge files older than")
             .size(size::SMALL)
             .color(style::MUTED),
@@ -497,7 +511,7 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
     // A full bar at rest read as "still working". Empty when idle.
     let progress = column![
         progress_bar(0.0..=100.0, if app.busy { app.progress } else { 0.0 })
-            .height(Length::Fixed(6.0))
+            .girth(Length::Fixed(6.0))
             .style(style::bar),
         text(if app.busy {
             format!("Working · {:.0}%", app.progress)
@@ -594,7 +608,9 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
         .spacing(6)
         .width(Length::Fill),
         column![
-            Space::new(Length::Fixed(0.0), Length::Fixed(16.0)),
+            Space::new()
+                .width(Length::Fixed(0.0))
+                .height(Length::Fixed(16.0)),
             button(btn_label(Icon::Folder, "Browse", style::MUTED, size::BODY))
                 .style(style::secondary)
                 .padding(style::pad(8.0, 12.0))
@@ -632,7 +648,7 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
         .style(style::secondary)
         .padding(style::pad(8.0, 12.0))
         .on_press(Message::CheckAiracUpdates),
-        Space::new(Length::Fill, Length::Fixed(0.0)),
+        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
         button(btn_label(
             Icon::Save,
             "Save settings",
@@ -655,7 +671,9 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
         "targets",
         column![
             row![
-                Space::new(Length::Fixed(26.0), Length::Fixed(0.0)),
+                Space::new()
+                    .width(Length::Fixed(26.0))
+                    .height(Length::Fixed(0.0)),
                 text("add-on")
                     .size(size::CAPTION)
                     .color(style::SUBTLE)
@@ -664,13 +682,19 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
                     .size(size::CAPTION)
                     .color(style::SUBTLE)
                     .width(Length::Fill),
-                Space::new(Length::Fixed(96.0), Length::Fixed(0.0)),
-                Space::new(Length::Fixed(84.0), Length::Fixed(0.0)),
+                Space::new()
+                    .width(Length::Fixed(96.0))
+                    .height(Length::Fixed(0.0)),
+                Space::new()
+                    .width(Length::Fixed(84.0))
+                    .height(Length::Fixed(0.0)),
                 text("cycle")
                     .size(size::CAPTION)
                     .color(style::SUBTLE)
                     .width(Length::Fixed(104.0)),
-                Space::new(Length::Fixed(80.0), Length::Fixed(0.0)),
+                Space::new()
+                    .width(Length::Fixed(80.0))
+                    .height(Length::Fixed(0.0)),
             ]
             .spacing(8),
             scrollable(rows)
@@ -687,7 +711,7 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
         source,
         actions,
         progress_bar(0.0..=100.0, if app.busy { app.progress } else { 0.0 })
-            .height(Length::Fixed(4.0))
+            .girth(Length::Fixed(4.0))
             .style(style::bar),
         table,
         console(&app.airac_log_lines, AIRAC_LOG_ID, "airac activity"),
@@ -731,7 +755,8 @@ fn airac_row<'a>(app: &'a Wilco, name: &'static str, index: usize) -> Element<'a
 
     let body = row![
         container(
-            checkbox("", enabled)
+            checkbox(enabled)
+                .label("")
                 .on_toggle(move |value| Message::ToggleAiracEnabled(name.to_string(), value))
                 .size(15)
                 .style(style::toggle)
@@ -743,7 +768,8 @@ fn airac_row<'a>(app: &'a Wilco, name: &'static str, index: usize) -> Element<'a
             .width(Length::Fixed(196.0)),
         container(folder).width(Length::Fill),
         container(
-            checkbox("Default", use_default)
+            checkbox(use_default)
+                .label("Default")
                 .on_toggle(move |value| Message::ToggleAiracDefault(name.to_string(), value))
                 .size(15)
                 .text_size(size::SMALL)
@@ -812,8 +838,13 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
 
     let mut head = row![
         id_field,
-        column![Space::new(Length::Fixed(0.0), Length::Fixed(16.0)), load],
-        Space::new(Length::Fill, Length::Fixed(0.0)),
+        column![
+            Space::new()
+                .width(Length::Fixed(0.0))
+                .height(Length::Fixed(16.0)),
+            load
+        ],
+        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
     ]
     .spacing(14)
     .align_y(Vertical::Bottom);
@@ -1089,7 +1120,7 @@ fn document_tab(app: &Wilco) -> Element<'_, Message> {
 
     let head = row![
         eyebrow("OFP document"),
-        Space::new(Length::Fill, Length::Fixed(0.0)),
+        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
         button(text("‹ Prev").size(size::SMALL))
             .style(style::secondary)
             .padding(style::pad(6.0, 12.0))
@@ -1140,7 +1171,7 @@ fn document_general_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
                 .color(style::INK),
             row![
                 text(&b.callsign).size(size::DISPLAY).color(style::INK),
-                Space::new(Length::Fill, Length::Fixed(0.0)),
+                Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
                 text(&b.date).size(size::SMALL).color(style::INK_MUTED),
             ]
             .align_y(Vertical::Center),
@@ -1236,7 +1267,7 @@ fn document_weights_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
         page_rule(),
         row![
             page_title("block / ramp"),
-            Space::new(Length::Fill, Length::Fixed(0.0)),
+            Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
             text(&b.block_fuel).size(size::HEADING).color(style::INK),
         ]
         .align_y(Vertical::Center),
@@ -1655,7 +1686,7 @@ fn page_title(label: &str) -> Element<'static, Message> {
 }
 
 fn page_rule() -> Element<'static, Message> {
-    container(Space::new(Length::Fill, Length::Fixed(1.0)))
+    container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
         .style(style::page_rule)
         .width(Length::Fill)
         .into()
@@ -2133,7 +2164,7 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
             .padding(style::pad(4.0, 8.0))
             .on_press(Message::Page(Page::Main)),
         text("Target directories").size(size::HEADING),
-        Space::new(Length::Fill, Length::Fixed(0.0)),
+        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
         button(btn_label(
             Icon::Save,
             "Save settings",
@@ -2187,7 +2218,8 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
             browse = browse.on_press(Message::PickDir(key.to_string()));
         }
 
-        let mut standard_toggle = checkbox("Standard", standard)
+        let mut standard_toggle = checkbox(standard)
+            .label("Standard")
             .size(15)
             .text_size(size::SMALL)
             .style(style::toggle);
@@ -2308,7 +2340,7 @@ fn settings_page(app: &Wilco) -> Element<'_, Message> {
     column![
         page_head("Settings"),
         panel("graphics", column![options, status].spacing(10).into()),
-        Space::new(Length::Fill, Length::Fill),
+        Space::new().width(Length::Fill).height(Length::Fill),
     ]
     .spacing(14)
     .height(Length::Fill)
@@ -2351,7 +2383,7 @@ fn help_page() -> Element<'static, Message> {
                 "Green matches the reference cycle, amber is behind it, blue is ahead of it.",
             ],
         ),
-        Space::new(Length::Fill, Length::Fill),
+        Space::new().width(Length::Fill).height(Length::Fill),
     ]
     .spacing(14)
     .height(Length::Fill)
@@ -2401,7 +2433,7 @@ fn panel<'a>(title: &str, body: Element<'a, Message>) -> Element<'a, Message> {
         .into()
 }
 
-fn btn_label(icon: Icon, label: &str, colour: Color, size: u16) -> Element<'static, Message> {
+fn btn_label(icon: Icon, label: &str, colour: Color, size: u32) -> Element<'static, Message> {
     row![
         icons::view::<Message>(icon, colour, (size as f32) + 6.0),
         text(label.to_string()).size(size),
@@ -2426,22 +2458,30 @@ fn badge(label: String, colour: Color) -> Element<'static, Message> {
 }
 
 fn lamp(colour: Color) -> Element<'static, Message> {
-    container(Space::new(Length::Fixed(8.0), Length::Fixed(8.0)))
-        .style(style::lamp(colour))
-        .into()
+    container(
+        Space::new()
+            .width(Length::Fixed(8.0))
+            .height(Length::Fixed(8.0)),
+    )
+    .style(style::lamp(colour))
+    .into()
 }
 
 fn hairline() -> Element<'static, Message> {
-    container(Space::new(Length::Fill, Length::Fixed(1.0)))
+    container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
         .style(style::divider)
         .width(Length::Fill)
         .into()
 }
 
 fn vline() -> Element<'static, Message> {
-    container(Space::new(Length::Fixed(1.0), Length::Fixed(34.0)))
-        .style(style::divider)
-        .into()
+    container(
+        Space::new()
+            .width(Length::Fixed(1.0))
+            .height(Length::Fixed(34.0)),
+    )
+    .style(style::divider)
+    .into()
 }
 
 fn with_tip<'a>(content: Element<'a, Message>, tip: &'static str) -> Element<'a, Message> {
@@ -2484,7 +2524,7 @@ fn console<'a>(lines: &'a [LogLine], id: &'static str, title: &str) -> Element<'
         eyebrow(title),
         container(
             scrollable(body)
-                .id(scrollable::Id::new(id))
+                .id(iced::widget::Id::new(id))
                 .height(Length::Fill)
                 .width(Length::Fill)
                 .direction(style::gutter())

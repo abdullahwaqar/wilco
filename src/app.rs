@@ -34,6 +34,7 @@ pub enum Tab {
     Ofp,
     Document,
     Charts,
+    Map,
     Utility(Utility),
 }
 
@@ -304,6 +305,7 @@ pub enum Message {
     DocumentPage(usize),
 
     Charts(crate::charts::Msg),
+    Map(crate::live_map::Msg),
 
     ToggleUtilities,
     Lookup(crate::lookup::Msg),
@@ -368,6 +370,7 @@ pub struct Wilco {
     pub document_page: usize,
 
     pub charts: crate::charts::State,
+    pub live_map: crate::live_map::State,
 
     /// Whether the Utilities group in the rail is expanded.
     pub utilities_open: bool,
@@ -484,6 +487,11 @@ impl Wilco {
             lookup: crate::lookup::State::new(),
             planner: crate::planner::State::new(),
 
+            live_map: crate::live_map::State::new(
+                crate::live_map::MapStyle::from_key(&config.map_style),
+                config.map_route_fixes,
+                config.map_navaids,
+            ),
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
                 config.chartfox_redirect_port,
@@ -501,6 +509,14 @@ impl Wilco {
         #[cfg(debug_assertions)]
         if app.charts.demo() || std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "charts") {
             app.tab = Tab::Charts;
+        }
+        // WILCO_START_TAB=map opens the Map tab with a parked demo aircraft
+        // and route, for map work without a sim or a SimBrief login.
+        #[cfg(debug_assertions)]
+        if std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "map") {
+            app.tab = Tab::Map;
+            app.live_map.demo();
+            tasks_pending.push(app.live_map.shown().map(Message::Map));
         }
         #[cfg(debug_assertions)]
         if std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "plan") {
@@ -626,7 +642,10 @@ impl Wilco {
             let excess = self.log_lines.len() - MAX_LOG_LINES;
             self.log_lines.drain(0..excess);
         }
-        scrollable::snap_to(scrollable::Id::new(LOG_ID), scrollable::RelativeOffset::END)
+        iced::widget::operation::snap_to(
+            iced::widget::Id::new(LOG_ID),
+            scrollable::RelativeOffset::END,
+        )
     }
 
     /// Mirrors `log_airac`: AIRAC lines land in both consoles.
@@ -639,8 +658,8 @@ impl Wilco {
         }
         Task::batch([
             self.log(kind, text),
-            scrollable::snap_to(
-                scrollable::Id::new(AIRAC_LOG_ID),
+            iced::widget::operation::snap_to(
+                iced::widget::Id::new(AIRAC_LOG_ID),
                 scrollable::RelativeOffset::END,
             ),
         ])
@@ -798,6 +817,9 @@ impl Wilco {
             chartfox_redirect_port: self.charts.persisted().1,
             xplane_host: self.charts.persisted().2,
             xplane_port: self.charts.persisted().3,
+            map_style: self.live_map.style.key().to_string(),
+            map_route_fixes: self.live_map.show_fixes,
+            map_navaids: self.live_map.show_navaids,
             graphics: self.graphics,
         }
     }
@@ -855,6 +877,7 @@ impl Wilco {
                             .update(crate::lookup::Msg::Shown)
                             .map(Message::Lookup)
                     }
+                    Tab::Map => self.live_map.shown().map(Message::Map),
                     Tab::Utility(Utility::Codes) => {
                         self.utilities_open = true;
                         self.lookup
@@ -1552,6 +1575,8 @@ impl Wilco {
                 let arr = briefing.arr.clone();
                 let altn = briefing.altn.clone();
                 self.briefing = Some(briefing);
+                self.live_map
+                    .set_route(self.briefing.as_ref().and_then(route_of));
                 Task::batch([
                     self.log(LogKind::Good, "OFP briefing loaded."),
                     Task::perform(crate::ofp::airport_name(dep), |outcome| {
@@ -1622,7 +1647,41 @@ impl Wilco {
                     }
                     _ => None,
                 };
+                let feed = match &msg {
+                    Msg::Xp(crate::xplane::Event::Fix(fix)) => Some(*fix),
+                    _ => None,
+                };
+                let feed_off = matches!(msg, Msg::Live(false));
                 let mut tasks = vec![self.charts.update(msg).map(Message::Charts)];
+                // Charts ignores fixes once the feed is off; so does the map.
+                if let Some(fix) = feed.filter(|_| self.charts.live) {
+                    self.live_map.on_fix(fix);
+                }
+                if feed_off {
+                    self.live_map.feed_off();
+                }
+                if let Some((kind, line)) = note {
+                    tasks.push(self.log(kind, line));
+                }
+                if persist {
+                    tasks.push(self.save_quietly());
+                }
+                Task::batch(tasks)
+            }
+
+            Message::Map(msg) => {
+                use crate::live_map::Msg;
+                let persist =
+                    matches!(msg, Msg::Style(_) | Msg::ShowFixes(_) | Msg::ShowNavaids(_));
+                let note = match &msg {
+                    Msg::NavaidsLoaded(Ok(list)) => Some((
+                        LogKind::Data,
+                        format!("Map: {} navaids loaded.", list.len()),
+                    )),
+                    Msg::NavaidsLoaded(Err(e)) => Some((LogKind::Bad, format!("Map: {e}"))),
+                    _ => None,
+                };
+                let mut tasks = vec![self.live_map.update(msg).map(Message::Map)];
                 if let Some((kind, line)) = note {
                     tasks.push(self.log(kind, line));
                 }
@@ -2061,4 +2120,36 @@ fn human_bytes(bytes: u64) -> String {
     } else {
         format!("{:.1} MiB", bytes / (KIB * KIB))
     }
+}
+
+/// The briefing's route for the live map: departure field, every navlog fix
+/// SimBrief placed, arrival field. `None` when there is nothing to draw.
+fn route_of(briefing: &crate::ofp::Briefing) -> Option<(String, Vec<crate::live_map::RoutePoint>)> {
+    use crate::live_map::RoutePoint;
+    let point = |ident: &str, (lat, lon): (f64, f64)| RoutePoint {
+        ident: ident.to_string(),
+        lat,
+        lon,
+    };
+    let fixes = briefing
+        .navlog
+        .iter()
+        .filter_map(|fix| fix.position.map(|p| point(&fix.ident, p)));
+    let mut points: Vec<RoutePoint> = Vec::new();
+    for p in briefing
+        .dep_pos
+        .map(|p| point(&briefing.dep, p))
+        .into_iter()
+        .chain(fixes)
+        .chain(briefing.arr_pos.map(|p| point(&briefing.arr, p)))
+    {
+        // SimBrief repeats the airports as navlog fixes; skip the duplicates.
+        let same = points
+            .last()
+            .is_some_and(|q| (q.lat - p.lat).abs() < 1e-4 && (q.lon - p.lon).abs() < 1e-4);
+        if !same {
+            points.push(p);
+        }
+    }
+    (points.len() >= 2).then(|| (format!("{} → {}", briefing.dep, briefing.arr), points))
 }

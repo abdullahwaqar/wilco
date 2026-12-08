@@ -119,6 +119,13 @@ pub struct Config {
     pub xplane_host: String,
     #[serde(default = "default_xplane_port")]
     pub xplane_port: u16,
+    /// Live map: tile style key, and which overlays are on.
+    #[serde(default)]
+    pub map_style: String,
+    #[serde(default = "default_true")]
+    pub map_route_fixes: bool,
+    #[serde(default)]
+    pub map_navaids: bool,
     #[serde(default, deserialize_with = "loose_graphics")]
     pub graphics: Graphics,
 }
@@ -146,6 +153,9 @@ impl Default for Config {
             chartfox_redirect_port: default_chartfox_port(),
             xplane_host: default_xplane_host(),
             xplane_port: default_xplane_port(),
+            map_style: String::new(),
+            map_route_fixes: true,
+            map_navaids: false,
             graphics: Graphics::default(),
         }
     }
@@ -173,6 +183,10 @@ fn default_chartfox_port() -> u16 {
 
 fn default_xplane_host() -> String {
     crate::xplane::DEFAULT_HOST.to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_xplane_port() -> u16 {
