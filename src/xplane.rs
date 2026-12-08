@@ -74,7 +74,9 @@ struct Unsubscribe {
 impl Drop for Unsubscribe {
     fn drop(&mut self) {
         for (index, name) in DATAREFS.iter().enumerate() {
-            let _ = self.socket.send_to(&request(0, index as i32, name), self.target);
+            let _ = self
+                .socket
+                .send_to(&request(0, index as i32, name), self.target);
         }
     }
 }
@@ -158,7 +160,9 @@ async fn run(
         "0.0.0.0:0".parse().expect("valid")
     };
     let std_socket = StdUdpSocket::bind(bind).map_err(|e| e.to_string())?;
-    std_socket.set_nonblocking(true).map_err(|e| e.to_string())?;
+    std_socket
+        .set_nonblocking(true)
+        .map_err(|e| e.to_string())?;
     let _unsubscribe = Unsubscribe {
         socket: std_socket.try_clone().map_err(|e| e.to_string())?,
         target,
@@ -239,7 +243,13 @@ mod tests {
     #[test]
     fn parses_answers() {
         let mut packet = b"RREF,".to_vec();
-        for (i, v) in [(0i32, 51.4706f32), (1, -0.4619), (2, 270.0), (3, 7.5), (4, 1.0)] {
+        for (i, v) in [
+            (0i32, 51.4706f32),
+            (1, -0.4619),
+            (2, 270.0),
+            (3, 7.5),
+            (4, 1.0),
+        ] {
             packet.extend_from_slice(&i.to_le_bytes());
             packet.extend_from_slice(&v.to_le_bytes());
         }
@@ -262,14 +272,50 @@ mod tests {
         };
         assert!(!moved(&parked, &parked));
         // Float noise from the sim must not count as movement.
-        assert!(!moved(&parked, &Fix { lat: parked.lat + 1e-7, ..parked }));
+        assert!(!moved(
+            &parked,
+            &Fix {
+                lat: parked.lat + 1e-7,
+                ..parked
+            }
+        ));
         // About a metre north.
-        assert!(moved(&parked, &Fix { lat: parked.lat + 1e-5, ..parked }));
+        assert!(moved(
+            &parked,
+            &Fix {
+                lat: parked.lat + 1e-5,
+                ..parked
+            }
+        ));
         // Turning through north is a 0.4 degree turn, not 359.6.
-        assert!(!moved(&parked, &Fix { heading: 0.2, ..parked }));
-        assert!(moved(&parked, &Fix { heading: 1.0, ..parked }));
-        assert!(moved(&parked, &Fix { ground_speed: 3.0, ..parked }));
-        assert!(moved(&parked, &Fix { on_ground: false, ..parked }));
+        assert!(!moved(
+            &parked,
+            &Fix {
+                heading: 0.2,
+                ..parked
+            }
+        ));
+        assert!(moved(
+            &parked,
+            &Fix {
+                heading: 1.0,
+                ..parked
+            }
+        ));
+        assert!(moved(
+            &parked,
+            &Fix {
+                ground_speed: 3.0,
+                ..parked
+            }
+        ));
+        assert!(moved(
+            &parked,
+            &Fix {
+                on_ground: false,
+                ..parked
+            }
+        ));
     }
 
     #[test]

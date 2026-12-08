@@ -69,7 +69,10 @@ impl GeoRef {
         let dy = y - self.ty;
         let u = (c * dx + s * dy) / self.k;
         let v = (s * dx - c * dy) / self.k;
-        ChartPoint { x: u / aspect, y: v }
+        ChartPoint {
+            x: u / aspect,
+            y: v,
+        }
     }
 
     pub fn to_world(self, point: ChartPoint, aspect: f64) -> (f64, f64) {
@@ -140,7 +143,12 @@ mod tests {
 
     #[test]
     fn mercator_round_trip() {
-        for &(lat, lon) in &[(51.47, -0.4543), (-33.94, 151.17), (0.0, 0.0), (64.8, -147.85)] {
+        for &(lat, lon) in &[
+            (51.47, -0.4543),
+            (-33.94, 151.17),
+            (0.0, 0.0),
+            (64.8, -147.85),
+        ] {
             let (x, y) = to_web_mercator(lat, lon);
             let (lat2, lon2) = from_web_mercator(x, y);
             assert!((lat - lat2).abs() < 1e-9, "{lat} vs {lat2}");

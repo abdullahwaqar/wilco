@@ -42,7 +42,11 @@ pub enum Graphics {
 }
 
 impl Graphics {
-    pub const ALL: [Graphics; 3] = [Graphics::Integrated, Graphics::Dedicated, Graphics::Software];
+    pub const ALL: [Graphics; 3] = [
+        Graphics::Integrated,
+        Graphics::Dedicated,
+        Graphics::Software,
+    ];
 
     /// Points iced and wgpu at the chosen renderer through the environment
     /// variables they read at startup. A variable the user set themselves

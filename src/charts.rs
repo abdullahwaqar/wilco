@@ -101,9 +101,15 @@ pub enum Msg {
     /// A finished freehand stroke and the chart it was drawn on.
     Stroke(String, annotate::Stroke),
     /// `radius` is the pointer's reach as a fraction of chart height.
-    RoutePoint { at: Pt, radius: f32 },
+    RoutePoint {
+        at: Pt,
+        radius: f32,
+    },
     FinishRoute,
-    Erase { at: Pt, radius: f32 },
+    Erase {
+        at: Pt,
+        radius: f32,
+    },
     ClearDrawings,
     Undo,
     Redo,
@@ -285,7 +291,10 @@ impl State {
     /// Charts that pass the filter, in list order.
     pub fn shown(&self) -> impl Iterator<Item = &ChartEntry> {
         self.list.iter().filter(|c| {
-            self.filter.category.is_none_or(|wanted| wanted == c.category) && self.filter.admits(c)
+            self.filter
+                .category
+                .is_none_or(|wanted| wanted == c.category)
+                && self.filter.admits(c)
         })
     }
 
@@ -333,7 +342,12 @@ impl State {
         } else {
             self.client_id.trim().to_string()
         };
-        (id, self.port(), self.xp_host_or_default(), self.xp_port_number())
+        (
+            id,
+            self.port(),
+            self.xp_host_or_default(),
+            self.xp_port_number(),
+        )
     }
 
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
@@ -426,8 +440,7 @@ impl State {
                         self.list_icao = list.icao.clone();
                         self.list = list.charts.clone();
                         if self.list.is_empty() {
-                            self.error =
-                                Some(format!("ChartFox has no charts for {}.", list.icao));
+                            self.error = Some(format!("ChartFox has no charts for {}.", list.icao));
                         }
                         return list_top();
                     }

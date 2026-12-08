@@ -524,8 +524,13 @@ impl Wilco {
         let mut out = Vec::new();
         let mut push = |label: &'static str, icao: &str| {
             let icao = icao.trim().to_ascii_uppercase();
-            let valid = (3..=4).contains(&icao.len()) && icao.chars().all(|c| c.is_ascii_alphanumeric());
-            if valid && !out.iter().any(|(_, existing): &(&str, String)| *existing == icao) {
+            let valid =
+                (3..=4).contains(&icao.len()) && icao.chars().all(|c| c.is_ascii_alphanumeric());
+            if valid
+                && !out
+                    .iter()
+                    .any(|(_, existing): &(&str, String)| *existing == icao)
+            {
                 out.push((label, icao));
             }
         };
@@ -1355,11 +1360,17 @@ impl Wilco {
                 // effect, not on every keystroke.
                 let persist = matches!(msg, Msg::SignIn | Msg::Live(true));
                 let note = match &msg {
-                    Msg::SignedIn(Ok(_)) => Some((LogKind::Good, "ChartFox: signed in.".to_string())),
+                    Msg::SignedIn(Ok(_)) => {
+                        Some((LogKind::Good, "ChartFox: signed in.".to_string()))
+                    }
                     Msg::SignedIn(Err(e)) => Some((LogKind::Bad, format!("ChartFox: {e}"))),
                     Msg::Listed(Ok(list)) => Some((
                         LogKind::Data,
-                        format!("ChartFox: {} chart(s) for {}.", list.charts.len(), list.icao),
+                        format!(
+                            "ChartFox: {} chart(s) for {}.",
+                            list.charts.len(),
+                            list.icao
+                        ),
                     )),
                     Msg::Listed(Err(e)) | Msg::Loaded(Err(e)) => {
                         Some((LogKind::Bad, format!("ChartFox: {e}")))
