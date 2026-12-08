@@ -77,6 +77,11 @@ pub struct Briefing {
     /// view degrades to "not enough data" rather than guessing.
     pub navlog: Vec<NavlogFix>,
 
+    /// Airport reference points, so the live map route starts and ends on
+    /// the field rather than at the first and last navlog fix.
+    pub dep_pos: Option<(f64, f64)>,
+    pub arr_pos: Option<(f64, f64)>,
+
     /// Takeoff & Landing Report — the planned runway/config for each
     /// phase plus every runway SimBrief's performance engine evaluated.
     /// `None` if the OFP has no TLR at all (the "Runway Analysis" option
@@ -295,6 +300,8 @@ pub fn parse(json: &Value) -> Briefing {
     b.metar_altn = field(weather, "alt_metar").unwrap_or_else(|| DASH.to_string());
 
     b.navlog = parse_navlog(json);
+    b.dep_pos = numeric_field(origin, "pos_lat").zip(numeric_field(origin, "pos_long"));
+    b.arr_pos = numeric_field(destination, "pos_lat").zip(numeric_field(destination, "pos_long"));
     b.tlr = parse_tlr(json);
 
     let prefile = |network: &str| {
@@ -586,6 +593,8 @@ pub struct NavlogFix {
     /// this field is the cumulative sum, computed once here so the profile
     /// renderer doesn't have to.
     pub distance_from_origin_nm: f64,
+    /// `pos_lat` / `pos_long`, for drawing the route on the live map.
+    pub position: Option<(f64, f64)>,
 }
 
 impl NavlogFix {
@@ -810,6 +819,7 @@ fn parse_navlog(json: &Value) -> Vec<NavlogFix> {
             stage: field(fix, "stage").unwrap_or_default(),
             altitude_ft: numeric_field(fix, "altitude_feet"),
             distance_from_origin_nm: running_distance,
+            position: numeric_field(fix, "pos_lat").zip(numeric_field(fix, "pos_long")),
         });
     }
     out

@@ -433,8 +433,8 @@ impl State {
         // Pick the top hit so the detail card fills as you type.
         self.selected = self.results.first().copied();
         self.copied = None;
-        scrollable::snap_to(
-            scrollable::Id::new(LIST_ID),
+        iced::widget::operation::snap_to(
+            iced::widget::Id::new(LIST_ID),
             scrollable::RelativeOffset::START,
         )
     }

@@ -7,11 +7,15 @@ mod chart_view;
 mod chartfox;
 mod charts;
 mod config;
+mod drag_pan;
 mod formats;
 mod georef;
 mod icons;
+mod live_map;
 mod lookup;
 mod lookup_view;
+mod map_view;
+mod navaids;
 mod ofp;
 mod paths;
 mod planner;
@@ -26,7 +30,8 @@ use app::Wilco;
 fn main() -> iced::Result {
     config::load().config.graphics.apply();
 
-    iced::application(Wilco::title, Wilco::update, Wilco::view)
+    iced::application(Wilco::new, Wilco::update, Wilco::view)
+        .title(Wilco::title)
         .theme(Wilco::theme)
         .font(icons::FONT_BYTES)
         .default_font(style::UI)
@@ -39,5 +44,5 @@ fn main() -> iced::Result {
             ..iced::window::Settings::default()
         })
         .antialiasing(true)
-        .run_with(Wilco::new)
+        .run()
 }

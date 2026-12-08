@@ -158,9 +158,12 @@ pub struct State {
 }
 
 fn list_top() -> Task<Msg> {
-    scrollable::scroll_to(
-        scrollable::Id::new(LIST_ID),
-        scrollable::AbsoluteOffset::default(),
+    iced::widget::operation::scroll_to(
+        iced::widget::Id::new(LIST_ID),
+        scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(0.0),
+        },
     )
 }
 

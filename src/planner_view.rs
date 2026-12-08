@@ -257,7 +257,7 @@ fn flight_panel<'a>(state: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
 fn route_panel<'a>(state: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     let f = &state.form;
     let swap = column![
-        Space::with_height(Length::Fixed(18.0)),
+        Space::new().height(Length::Fixed(18.0)),
         button(icons::view::<Msg>(Icon::ArrowLeftRight, style::MUTED, 16.0))
             .style(style::ghost)
             .padding(8)
@@ -697,7 +697,12 @@ fn watch_line<'a>(state: &'a State, ctx: &Ctx<'a>) -> Option<Element<'a, Msg>> {
         ),
     };
     let mut line = row![
-        container(Space::new(Length::Fixed(8.0), Length::Fixed(8.0))).style(style::lamp(colour)),
+        container(
+            Space::new()
+                .width(Length::Fixed(8.0))
+                .height(Length::Fixed(8.0))
+        )
+        .style(style::lamp(colour)),
         text(message)
             .size(size::SMALL)
             .color(colour)

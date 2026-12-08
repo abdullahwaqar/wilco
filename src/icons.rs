@@ -57,8 +57,8 @@ impl<Message> iced::widget::canvas::Program<Message> for ArrivalBoundPlane {
             size: 20.0.into(),
             color: self.0,
             font: FONT,
-            horizontal_alignment: Horizontal::Center,
-            vertical_alignment: Vertical::Center,
+            align_x: Horizontal::Center.into(),
+            align_y: Vertical::Center,
             ..Text::default()
         });
         vec![frame.into_geometry()]

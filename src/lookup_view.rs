@@ -161,7 +161,8 @@ fn results(state: &State) -> Element<'_, Msg> {
             .size(size::CAPTION)
             .color(style::SUBTLE)
             .width(Length::Fill),
-        checkbox(broad_label, state.broad)
+        checkbox(state.broad)
+            .label(broad_label)
             .on_toggle(Msg::Broad)
             .size(14)
             .spacing(6)
@@ -204,7 +205,7 @@ fn results(state: &State) -> Element<'_, Msg> {
             }
         }
         scrollable(rows)
-            .id(scrollable::Id::new(LIST_ID))
+            .id(iced::widget::Id::new(LIST_ID))
             .height(Length::Fill)
             .direction(style::gutter())
             .style(style::scroller)
@@ -402,14 +403,14 @@ fn airline_card<'a>(a: &'a Airline, copied: Option<&str>) -> Element<'a, Msg> {
     column![
         card_title(&a.icao, &a.name, a.country.clone()),
         plan_actions(&a.icao, &[(Field::Airline, "Set as airline")]),
-        Space::with_height(4),
+        Space::new().height(4),
         field("ICAO", &a.icao, true, copied),
         field("IATA", &a.iata, true, copied),
         field("Callsign", &a.callsign, true, copied),
         field("Country", &a.country, false, copied),
         field("Also known as", &a.alias, false, copied),
         field("Status", status, false, copied),
-        Space::with_height(4),
+        Space::new().height(4),
         text("Airline codes come from OpenFlights, which is no longer actively updated. Check new or renamed airlines elsewhere.")
             .size(size::CAPTION)
             .color(style::FAINT),
@@ -475,7 +476,7 @@ fn airport_card<'a>(a: &'a Airport, copied: Option<&str>) -> Element<'a, Msg> {
                 (Field::Alternate, "Set as alternate"),
             ],
         ),
-        Space::with_height(4),
+        Space::new().height(4),
         field("ICAO", &a.icao, true, copied),
         field("IATA", &a.iata, true, copied),
         field("GPS code", &a.gps, true, copied),
@@ -504,7 +505,7 @@ fn plan_actions(code: &str, targets: &[(Field, &str)]) -> Element<'static, Msg> 
         _ => crate::planner::valid_icao(code),
     };
     if !usable {
-        return Space::with_height(0).into();
+        return Space::new().height(0).into();
     }
     let mut actions = Column::new().spacing(6);
     for (field, label) in targets {

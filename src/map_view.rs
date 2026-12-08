@@ -1,0 +1,242 @@
+//! The Map tab: a toolbar with the X-Plane link, view controls and layers
+//! over the map, and a readout of the aircraft underneath.
+
+use iced::alignment::Vertical;
+use iced::widget::{button, checkbox, column, container, pick_list, row, text, Space};
+use iced::{Color, Element, Length};
+
+use crate::app::Message;
+use crate::charts::{self, Link};
+use crate::live_map::{self, MapStyle, Msg, State};
+use crate::style::{self, size};
+
+pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message> {
+    let (status, colour) = match &feed.link {
+        Link::Off => ("X-Plane feed off".to_string(), style::LAMP_OFF),
+        Link::Waiting => ("Waiting for X-Plane".to_string(), style::AMBER),
+        Link::Live => ("Receiving".to_string(), style::GREEN),
+        Link::Error(e) => (e.clone(), style::RED),
+    };
+
+    let toolbar = row![
+        lamp(colour),
+        text(status).size(size::SMALL).color(colour),
+        checkbox(feed.live)
+            .label("Show my aircraft")
+            .on_toggle(|on| Message::Charts(charts::Msg::Live(on)))
+            .size(16)
+            .text_size(size::BODY)
+            .style(style::toggle),
+        checkbox(state.follow)
+            .label("Follow")
+            .on_toggle(|on| Message::Map(Msg::Follow(on)))
+            .size(16)
+            .text_size(size::BODY)
+            .style(style::toggle),
+        Space::new().width(Length::Fill).height(Length::Shrink),
+        tool_button(
+            "Aircraft",
+            state
+                .fix
+                .is_some()
+                .then_some(Message::Map(Msg::CenterAircraft)),
+        ),
+        tool_button(
+            "Route",
+            state.has_route().then_some(Message::Map(Msg::ShowRoute)),
+        ),
+    ]
+    .spacing(12)
+    .align_y(Vertical::Center);
+
+    let navaid_status: Element<'a, Message> = if !state.show_navaids {
+        Space::new()
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .into()
+    } else if state.navaids_loading {
+        caption("Loading navaids…", style::SUBTLE)
+    } else if let Some(e) = &state.navaid_error {
+        caption(e, style::RED)
+    } else if state.navaid_count == 0 {
+        caption(
+            "Shown along the route and around the aircraft",
+            style::SUBTLE,
+        )
+    } else {
+        caption(&format!("{} shown", state.navaid_count), style::SUBTLE)
+    };
+
+    let layers = row![
+        text("Style").size(size::SMALL).color(style::SUBTLE),
+        pick_list(MapStyle::ALL, Some(state.style), |s| Message::Map(
+            Msg::Style(s)
+        ))
+        .text_size(size::SMALL)
+        .padding(style::pad(4.0, 8.0))
+        .style(style::select)
+        .menu_style(style::select_menu),
+        checkbox(state.show_fixes)
+            .label("Route fixes")
+            .on_toggle(|on| Message::Map(Msg::ShowFixes(on)))
+            .size(16)
+            .text_size(size::BODY)
+            .style(style::toggle),
+        checkbox(state.show_navaids)
+            .label("Navaids")
+            .on_toggle(|on| Message::Map(Msg::ShowNavaids(on)))
+            .size(16)
+            .text_size(size::BODY)
+            .style(style::toggle),
+        navaid_status,
+    ]
+    .spacing(12)
+    .align_y(Vertical::Center);
+
+    let body: Element<'a, Message> = match (state.map(), &state.error) {
+        // Left-drag pans as well as map_iced's own middle-drag.
+        (Some((map, id, generation)), _) => crate::drag_pan::left_drag_pan(
+            map.canvas(id)
+                .map(move |command| Message::Map(Msg::Map(generation, Box::new(command.into())))),
+        )
+        .into(),
+        (None, Some(error)) => centred(text(error.as_str()).size(size::BODY).color(style::RED)),
+        (None, None) => centred(text("Starting map…").size(size::BODY).color(style::SUBTLE)),
+    };
+
+    let readout: Element<'a, Message> = match (feed.live, state.fix) {
+        (false, _) => text("Turn on “Show my aircraft” to see where you are.")
+            .size(size::SMALL)
+            .color(style::SUBTLE)
+            .into(),
+        (true, None) => text("Waiting for a position from X-Plane…")
+            .size(size::SMALL)
+            .color(style::SUBTLE)
+            .into(),
+        (true, Some(fix)) => row![
+            readout_value("GS", format!("{:>3.0} kt", fix.ground_speed)),
+            readout_value("HDG", format!("{:03.0}°", fix.heading.rem_euclid(360.0))),
+            readout_value("POS", format_position(fix.lat, fix.lon)),
+        ]
+        .spacing(18)
+        .align_y(Vertical::Center)
+        .into(),
+    };
+
+    let mut legend = row![].spacing(14).align_y(Vertical::Center);
+    if let Some(label) = &state.route_label {
+        legend = legend.push(key(live_map::ROUTE_COLOUR, label.clone()));
+    }
+    if state.has_track() {
+        legend = legend.push(key(live_map::TRACK_COLOUR, "Flown".to_string()));
+    }
+
+    let footer = row![
+        readout,
+        Space::new().width(Length::Fill).height(Length::Shrink),
+        legend,
+        button(text("Clear track").size(size::SMALL))
+            .style(style::ghost)
+            .padding(style::pad(4.0, 8.0))
+            .on_press_maybe(state.has_track().then_some(Message::Map(Msg::ClearTrack))),
+    ]
+    .spacing(12)
+    .align_y(Vertical::Center);
+
+    let mut sections =
+        column![container(column![toolbar, layers].spacing(10)).padding(style::pad(10.0, 14.0))];
+    if let (Some(_), Some(error)) = (state.map(), &state.error) {
+        sections = sections.push(
+            container(text(error.as_str()).size(size::SMALL))
+                .style(style::notice(style::RED))
+                .padding(style::pad(6.0, 10.0))
+                .width(Length::Fill),
+        );
+    }
+
+    container(
+        sections
+            .push(
+                container(body)
+                    .style(style::canvas_well)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            )
+            .push(container(footer).padding(style::pad(8.0, 14.0)))
+            .height(Length::Fill),
+    )
+    .style(style::stage)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+fn centred<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into()
+}
+
+fn tool_button(label: &'static str, on_press: Option<Message>) -> Element<'static, Message> {
+    button(text(label).size(size::SMALL))
+        .style(style::secondary)
+        .padding(style::pad(5.0, 10.0))
+        .on_press_maybe(on_press)
+        .into()
+}
+
+fn key(colour: Color, label: String) -> Element<'static, Message> {
+    row![
+        container(
+            Space::new()
+                .width(Length::Fixed(14.0))
+                .height(Length::Fixed(3.0))
+        )
+        .style(style::swatch(colour)),
+        text(label).size(size::CAPTION).color(style::SUBTLE),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+fn lamp(colour: Color) -> Element<'static, Message> {
+    container(
+        Space::new()
+            .width(Length::Fixed(8.0))
+            .height(Length::Fixed(8.0)),
+    )
+    .style(style::lamp(colour))
+    .into()
+}
+
+fn readout_value(label: &'static str, value: String) -> Element<'static, Message> {
+    row![
+        text(label).size(size::CAPTION).color(style::SUBTLE),
+        text(value)
+            .size(size::SMALL)
+            .font(style::NUMERIC)
+            .color(style::TEXT),
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+fn format_position(lat: f64, lon: f64) -> String {
+    format!(
+        "{:08.5}°{} {:09.5}°{}",
+        lat.abs(),
+        if lat >= 0.0 { 'N' } else { 'S' },
+        lon.abs(),
+        if lon >= 0.0 { 'E' } else { 'W' }
+    )
+}
+
+fn caption<'a>(label: &str, colour: Color) -> Element<'a, Message> {
+    text(label.to_string())
+        .size(size::CAPTION)
+        .color(colour)
+        .into()
+}

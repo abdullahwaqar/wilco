@@ -51,17 +51,20 @@ pub enum Event {
 }
 
 pub fn subscription(host: String, port: u16) -> Subscription<Event> {
-    Subscription::run_with_id(
-        ("xplane-rref", host.clone(), port),
-        iced::stream::channel(64, move |mut output| async move {
-            if let Err(error) = run(&host, port, &mut output).await {
-                let _ = output.send(Event::Error(error)).await;
-            }
-            // Keep the stream open so iced does not restart it in a hot loop;
-            // the user toggles the feed off and on to retry.
-            std::future::pending::<()>().await;
-        }),
-    )
+    Subscription::run_with((host, port), |(host, port)| {
+        let (host, port) = (host.clone(), *port);
+        iced::stream::channel(
+            64,
+            move |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
+                if let Err(error) = run(&host, port, &mut output).await {
+                    let _ = output.send(Event::Error(error)).await;
+                }
+                // Keep the stream open so iced does not restart it in a hot loop;
+                // the user toggles the feed off and on to retry.
+                std::future::pending::<()>().await;
+            },
+        )
+    })
 }
 
 /// Sends `freq = 0` for every dataref when dropped, so X-Plane stops sending

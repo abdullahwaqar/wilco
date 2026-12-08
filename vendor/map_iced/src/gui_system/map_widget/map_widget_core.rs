@@ -1,0 +1,840 @@
+//! This module contains the core part of the map widget.
+
+use crate::annotation_system::annotation_support::{
+    Annotation, AnnotationKey, ClosestPoint, LabelPosition, RenderingInformation,
+};
+use crate::gui_system::distance_units::DistanceUnits;
+use crate::gui_system::hashmap_stable::HashmapStable;
+use crate::gui_system::high_level_tile_cache::TilesToDraw;
+use crate::gui_system::internal_math::{
+    BoundingRectangle, DrawingPositionConverter, RectConversionError, TILE_SIZE_PIXEL,
+};
+use crate::gui_system::map_widget::direction_arrow::{
+    PlacedArrow, arrow_hit, attached_arrow, draw_arrow, radar_arrow, symbol_visible,
+};
+use crate::gui_system::map_widget::focus::{FocalPoint, FocusRequest, FocusTarget, resolve_target};
+use crate::gui_system::map_widget::focus_animation::FocusAnimation;
+use crate::gui_system::map_widget::map_widget_components::{
+    FONT_SIZE, MapInteractionCommand, SpecificInteractionCommand, TEXT_COLOR,
+};
+use crate::gui_system::map_widget::map_widget_support::{
+    AnnotationInteractionState, HALO_COLOR, HoverHit, HoverTarget, fill_text_with_halo,
+};
+use crate::gui_system::map_widget::scale_bar::{draw_scale_bar, scale_bar};
+use iced::advanced::graphics::geometry::Frame;
+use iced::advanced::image::Image;
+use iced::widget::Action;
+use iced::widget::canvas::{Cache, Geometry, LineCap, LineJoin, Path, Stroke, Text, stroke};
+use iced::{Point, Rectangle, Renderer, Size, Vector};
+use std::time::Instant;
+
+/// Horizontal gap between a way point symbol and its hover description.
+const DESCRIPTION_GAP: f32 = 4.0;
+
+/// The stroke width of a path in pixels.
+const PATH_WIDTH: f32 = 2.5;
+/// wilco: paths get a darker casing this much wider than the line itself,
+/// which gives them a clean edge on any map style.
+const PATH_CASING: f32 = 2.5;
+const PATH_CASING_COLOR: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.35);
+/// wilco: way point label size and its gap to the symbol centre.
+const LABEL_SIZE: f32 = 11.0;
+const LABEL_GAP: f32 = 7.0;
+
+/// The widget used for rendering a tile.
+pub(crate) struct MapWidget {
+    /// The drawing cache for the tiles.
+    pub(crate) tile_drawing_cache: Cache,
+    /// The copyright text overlay.
+    overlay_cache: Cache,
+    /// The drawing cache for the annotation info.
+    annotation_cache: Cache,
+    /// The drawing cache for the scale bar, it changes with the focal point.
+    scale_cache: Cache,
+    /// Tiles for the current view, possibly still filling up.
+    pub(crate) drawing_tiles: Vec<TilesToDraw>,
+    /// Last complete set, kept as backdrop while the current one fills up.
+    pub(crate) fallback_tiles: Vec<TilesToDraw>,
+    /// The internal id of the widget.
+    pub(crate) client_id: u32,
+    /// The view this widget currently shows. Source of truth for interaction.
+    pub(crate) focal_point: FocalPoint,
+    /// Derived from `focal_point` plus the canvas bounds, for rendering only.
+    pub(crate) position_converter: Option<DrawingPositionConverter>,
+    /// The copyright text we need for drawing.
+    copyright_text: String,
+    /// The unit system of the scale bar.
+    distance_units: DistanceUnits,
+    /// All the elements that gets rendered as overlay.
+    annotation_info: HashmapStable,
+    /// The direction arrows of the current view, see [`Self::place_arrows`].
+    arrows: Vec<PlacedArrow>,
+    /// The view still to be published, a hard focus or a republish of the current
+    /// one after annotation changes from the outside.
+    pub(crate) focus_request: FocusRequest,
+    /// The last focus that is fitted to the widget's size, see
+    /// [`FocusTarget::fits_view`]. It is fitted again on every resize, until the user
+    /// pans or zooms or another focus replaces it.
+    pub(crate) fit: Option<FocusTarget>,
+    /// The soft focus currently running, if any.
+    pub(crate) animation: Option<FocusAnimation>,
+    /// Counts the animations started, so that a frame published for an animation
+    /// that has been replaced or cancelled in the meantime can be recognised.
+    pub(crate) animation_generation: u64,
+}
+
+/// The rectangle that covers one tile.
+pub(crate) const STANDARD_RECTANGLE: Rectangle = Rectangle {
+    x: 0.0,
+    y: 0.0,
+    width: TILE_SIZE_PIXEL as f32,
+    height: TILE_SIZE_PIXEL as f32,
+};
+
+impl MapWidget {
+    /// Creates a new widget from the client id.
+    pub fn new(
+        client_id: u32,
+        copyright_text: String,
+        focal_point: FocalPoint,
+        distance_units: DistanceUnits,
+    ) -> Self {
+        Self {
+            tile_drawing_cache: Default::default(),
+            overlay_cache: Default::default(),
+            annotation_cache: Default::default(),
+            scale_cache: Default::default(),
+            drawing_tiles: vec![],
+            fallback_tiles: vec![],
+            client_id,
+            position_converter: None,
+            focal_point,
+            copyright_text,
+            distance_units,
+            annotation_info: Default::default(),
+            arrows: vec![],
+            focus_request: FocusRequest::Republish,
+            fit: None,
+            animation: None,
+            animation_generation: 0,
+        }
+    }
+
+    /// Switches the unit system of the scale bar.
+    pub(crate) fn set_distance_units(&mut self, distance_units: DistanceUnits) {
+        self.distance_units = distance_units;
+        self.scale_cache.clear();
+    }
+
+    /// Asks for the drawing position converter if existing.
+    pub(crate) fn position_converter(&self) -> Option<&DrawingPositionConverter> {
+        self.position_converter.as_ref()
+    }
+
+    /// The size the widget was last laid out with, `None` before the first layout.
+    pub(crate) fn view_size(&self) -> Option<Size> {
+        self.position_converter.as_ref().map(|c| c.drawing_size())
+    }
+
+    /// The hard focus on a [`FocusTarget`]: cancels a running soft focus and keeps
+    /// the target until the next view is published, see [`FocusRequest`]. That makes
+    /// an area focus right after creating the widget work.
+    pub(crate) fn jump_to(&mut self, target: &FocusTarget) {
+        self.cancel_animation();
+        self.fit = target.fits_view().then(|| target.clone());
+        self.focus_request = FocusRequest::Target(target.clone());
+    }
+
+    /// The soft focus, see [`FocusAnimation`] for the path it takes. A hard focus
+    /// still waiting to be published is where it starts, so that a cut followed by a
+    /// move plays as such. A widget that has never been laid out has no size to plan
+    /// with, it jumps instead.
+    pub(crate) fn animate_to(&mut self, target: &FocusTarget) {
+        let Some(view_size) = self.view_size() else {
+            self.jump_to(target);
+            return;
+        };
+        // A republish is dropped with it, the animation frames apply their views.
+        let request = std::mem::replace(&mut self.focus_request, FocusRequest::None);
+        self.focal_point = request.focal_point(self.focal_point, view_size);
+        let end = resolve_target(target, self.focal_point, view_size);
+        // Only fitted again once the animation is over, see `fitted_view`.
+        self.fit = target.fits_view().then(|| target.clone());
+        self.animation_generation += 1;
+        self.animation = Some(FocusAnimation::new(
+            self.focal_point,
+            end,
+            view_size,
+            Instant::now(),
+        ));
+    }
+
+    /// Whether a frame published under `generation` still belongs to the running
+    /// animation.
+    pub(crate) fn is_current_animation(&self, generation: u64) -> bool {
+        self.animation.is_some() && self.animation_generation == generation
+    }
+
+    /// Drops the running animation. Frames already published for it are ignored.
+    pub(crate) fn cancel_animation(&mut self) {
+        self.animation = None;
+    }
+
+    /// The user took the view over, a resize keeps the zoom level from now on.
+    pub(crate) fn release_fit(&mut self) {
+        self.fit = None;
+    }
+
+    /// The current fit resolved for `size`, `None` without one or while an
+    /// animation is running, whose frames are what gets shown then.
+    pub(crate) fn fitted_view(&self, size: Size) -> Option<FocalPoint> {
+        if self.animation.is_some() {
+            return None;
+        }
+        let fit = self.fit.as_ref()?;
+        Some(resolve_target(fit, self.focal_point, size))
+    }
+
+    /// The view to publish with `bounds`: a waiting target, see
+    /// [`FocusRequest::focal_point`], otherwise the fit for these bounds, otherwise
+    /// the current view.
+    pub(crate) fn focal_point_to_publish(&self, bounds: Rectangle) -> FocalPoint {
+        if let FocusRequest::Target(_) = self.focus_request {
+            return self
+                .focus_request
+                .focal_point(self.focal_point, bounds.size());
+        }
+        self.fitted_view(bounds.size()).unwrap_or(self.focal_point)
+    }
+
+    /// Rebuilds the converter for a new view and reports the tiles it needs.
+    pub fn apply_focal_point(
+        &mut self,
+        focal_point: FocalPoint,
+        bounds: Rectangle,
+    ) -> Option<BoundingRectangle> {
+        // The published point already has a waiting target resolved, see
+        // `focal_point_to_publish`.
+        self.focus_request = FocusRequest::None;
+        let (converter, rectangle) = DrawingPositionConverter::new(
+            &focal_point.position,
+            focal_point.continuous_zoom_level,
+            &bounds,
+        );
+        let zoom_changed =
+            self.position_converter.as_ref().map(|c| c.zoom()) != Some(converter.zoom());
+        if zoom_changed {
+            let previous = std::mem::take(&mut self.drawing_tiles);
+            if !previous.is_empty() {
+                self.fallback_tiles = previous;
+            }
+        }
+        self.focal_point = focal_point;
+        self.position_converter = Some(converter);
+        self.tile_drawing_cache.clear();
+        self.scale_cache.clear();
+        debug_assert!(
+            !matches!(rectangle, Err(RectConversionError::NegativeSize)),
+            "Negative size in rectangle detected."
+        );
+        rectangle.ok()
+    }
+
+    /// Does an invalidation by requesting a reset of the focal point. This is
+    /// relevant, if annotations change.
+    pub(crate) fn request_focal_reset(&mut self) {
+        self.focus_request.republish();
+    }
+
+    /// Called from the map widget system to set the annotation information:
+    /// the annotations around the view, and all flagged ones for the arrows.
+    pub(crate) fn set_annotation_info(
+        &mut self,
+        render_points: HashmapStable,
+        flagged_points: HashmapStable,
+    ) {
+        self.annotation_info = render_points;
+        self.place_arrows(flagged_points);
+        self.annotation_cache.clear();
+    }
+
+    /// Swaps the snapshot of one annotation for a newer one that differs only in
+    /// what is not drawn into the cached geometry, like its description. The caches
+    /// stay, the label is drawn uncached anyway. An annotation outside this widget's
+    /// view has no snapshot here and is left alone.
+    pub(crate) fn refresh_annotation(
+        &mut self,
+        key: AnnotationKey,
+        annotation: Box<dyn Annotation>,
+    ) {
+        self.annotation_info.replace(&key, annotation);
+    }
+
+    /// Places the direction arrows for the current view.
+    ///
+    /// An off screen annotation gets a radar arrow on the edge. One that comes into
+    /// view during a soft focus keeps the arrow it had in the frame before, now
+    /// attached to its symbol and with the direction frozen, until the animation is
+    /// over. Otherwise the arrow would vanish halfway through the move, and taking
+    /// the direction from the centre would spin it once the centre reaches the target.
+    fn place_arrows(&mut self, flagged: HashmapStable) {
+        let Some(converter) = &self.position_converter else {
+            self.arrows.clear();
+            return;
+        };
+        let size = converter.drawing_size();
+        let animating = self.animation.is_some();
+        let previous = &self.arrows;
+
+        let centre = Vector::new(size.width as f64 * 0.5, size.height as f64 * 0.5);
+        let mut ranked: Vec<_> = flagged
+            .get_iterator()
+            .filter_map(|(key, annotation)| {
+                let flag = annotation.get_flag()?;
+                let target = converter.get_unclipped_drawing_position(annotation.get_center());
+                let distance = (target.x - centre.x).hypot(target.y - centre.y);
+                let padding = annotation.cull_bounds().pixel_padding();
+                let placement = if !symbol_visible(size, target, padding as f64) {
+                    radar_arrow(size, target)?
+                } else if animating {
+                    let carried = previous.iter().find(|arrow| arrow.key == key)?;
+                    attached_arrow(target, carried.placement.direction, padding)
+                } else {
+                    return None;
+                };
+                let arrow = PlacedArrow {
+                    key,
+                    placement,
+                    color: flag.color,
+                };
+                Some((flag.priority, distance, arrow))
+            })
+            .collect();
+
+        // Drawn in this order, so the last one lies on top and wins the click: the
+        // highest priority, and within one priority the nearest annotation, which is
+        // the one to head for first.
+        ranked.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        self.arrows = ranked.into_iter().map(|(_, _, arrow)| arrow).collect();
+    }
+
+    /// Called from the outside if new tiles have arrived.
+    pub(crate) fn set_drawing_tiles(&mut self, drawing_tiles: Vec<TilesToDraw>) {
+        self.drawing_tiles = drawing_tiles;
+        self.tile_drawing_cache.clear();
+    }
+
+    /// Helper function to issue a command to set a focal point.
+    pub(crate) fn publish(
+        &self,
+        focal_point: FocalPoint,
+        bounds: Rectangle,
+    ) -> Option<Action<MapInteractionCommand>> {
+        Some(Action::publish(MapInteractionCommand {
+            client_id: self.client_id,
+            command: SpecificInteractionCommand::SetFocalPoint(focal_point, bounds),
+        }))
+    }
+
+    /// Like [`Self::publish`], for a view the user panned or zoomed to. It ends the
+    /// current fit.
+    pub(crate) fn publish_user_move(
+        &self,
+        focal_point: FocalPoint,
+        bounds: Rectangle,
+    ) -> Option<Action<MapInteractionCommand>> {
+        Some(Action::publish(MapInteractionCommand {
+            client_id: self.client_id,
+            command: SpecificInteractionCommand::UserMoved(focal_point, bounds),
+        }))
+    }
+
+    /// Prints the copyright information into the lower right corner
+    fn print_copyright_text(&self, bounds: Rectangle, frame: &mut Frame<Renderer>) {
+        let text_content = self.copyright_text.clone();
+
+        // Not measured, estimated from the character count.
+        let estimated_width = text_content.len() as f32 * (FONT_SIZE * 0.5);
+
+        let padding = 5.0; // Distance from the absolute edges
+        let x = bounds.width - estimated_width - padding;
+        let y = bounds.height - FONT_SIZE - padding;
+
+        fill_text_with_halo(
+            frame,
+            Text {
+                content: text_content,
+                position: Point::new(x, y),
+                color: TEXT_COLOR,
+                size: FONT_SIZE.into(),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// Hit test in widget coordinates against the direction arrows. Returns the key
+    /// of the annotation whose arrow covers `position`, the topmost one first.
+    pub(crate) fn arrow_at(&self, position: Point) -> Option<AnnotationKey> {
+        self.arrows
+            .iter()
+            .rev()
+            .find(|arrow| arrow_hit(arrow.placement, position))
+            .map(|arrow| arrow.key)
+    }
+
+    /// Looks if we have an annotation at the indicated position, the topmost one first.
+    /// The cull bounds are the coarse test, the closest point of the annotation within
+    /// their pixel padding the fine one.
+    pub(crate) fn annotation_at(&self, position: Point) -> Option<AnnotationKey> {
+        let converter = self.position_converter.as_ref()?;
+        let mercator = converter.get_mercator_for_pixel_point(position);
+        self.annotation_info
+            .get_iterator()
+            .rev()
+            .find(|(_, annotation)| {
+                let bounds = annotation.cull_bounds();
+                converter.is_pixel_point_in_mercator(position, bounds)
+                    && match annotation.closest_point(mercator) {
+                        ClosestPoint::Inside => true,
+                        ClosestPoint::Nearest(nearest) => {
+                            converter.get_pixel_distance_between(mercator, nearest)
+                                <= bounds.pixel_padding
+                        }
+                    }
+            })
+            .map(|(index, _)| index)
+    }
+
+    /// The hover target at `position` in widget coordinates: the annotation under it,
+    /// with the anchor of its description resolved for this cursor position, together
+    /// with the cursor position in latitude, longitude.
+    pub(crate) fn hover_target_at(&self, position: Point) -> Option<HoverHit> {
+        let key = self.annotation_at(position)?;
+        let annotation = self.annotation_info.get(&key)?;
+        let converter = self.position_converter.as_ref()?;
+        let cursor_pos = converter.get_latitude_longitude_for_pixel_point(position);
+        let anchor = match annotation.label_anchor(cursor_pos) {
+            LabelPosition::AtMousePosition => cursor_pos,
+            LabelPosition::FixGeoLocation(position) => position,
+        };
+        Some(HoverHit {
+            target: HoverTarget { key, anchor },
+            cursor: cursor_pos,
+        })
+    }
+
+    /// The annotation symbols. Cached, because they only change with the annotation
+    /// snapshot or the focal point, never with the cursor.
+    pub(crate) fn draw_annotation_symbols(
+        &self,
+        renderer: &Renderer,
+        bounds: Rectangle,
+    ) -> Geometry<Renderer> {
+        self.annotation_cache
+            .draw(renderer, bounds.size(), |frame| {
+                let Some(converter) = &self.position_converter else {
+                    return;
+                };
+                let mut labels = Vec::new();
+                for (_, annotation) in self.annotation_info.get_iterator() {
+                    let draw_pos = converter.get_drawing_position(annotation.get_center());
+                    let padding = annotation.cull_bounds().pixel_padding();
+                    match annotation.get_render_information() {
+                        RenderingInformation::Image(handle, label) => {
+                            // Centred on the position, with the same extent as the cross.
+                            frame.draw_image(
+                                Rectangle {
+                                    x: draw_pos.x - padding,
+                                    y: draw_pos.y - padding,
+                                    width: padding * 2.0,
+                                    height: padding * 2.0,
+                                },
+                                Image::new(handle.clone()),
+                            );
+                            if let Some(label) = label {
+                                labels.push((draw_pos, label));
+                            }
+                        }
+                        RenderingInformation::Cross(color) => {
+                            let mut draw_cross = |stroke: Stroke| {
+                                frame.stroke(
+                                    &Path::line(
+                                        Point::new(-padding, -padding) + draw_pos,
+                                        Point::new(padding, padding) + draw_pos,
+                                    ),
+                                    stroke,
+                                );
+                                frame.stroke(
+                                    &Path::line(
+                                        Point::new(-padding, padding) + draw_pos,
+                                        Point::new(padding, -padding) + draw_pos,
+                                    ),
+                                    stroke,
+                                )
+                            };
+                            draw_cross(Stroke {
+                                width: 4.0,
+                                style: stroke::Style::Solid(HALO_COLOR),
+                                ..Stroke::default()
+                            });
+                            draw_cross(Stroke {
+                                width: 2.0,
+                                style: stroke::Style::Solid(color),
+                                ..Stroke::default()
+                            });
+                        }
+                        RenderingInformation::Polygon(poly_info) => {
+                            let mut drawing_points = poly_info.positions_ccw.iter().map(|point| {
+                                let pos = converter.get_drawing_position(*point);
+                                Point::new(pos.x, pos.y)
+                            });
+                            let Some(first_point) = drawing_points.next() else {
+                                continue;
+                            };
+                            let outline = Path::new(|builder| {
+                                builder.move_to(first_point);
+                                for point in drawing_points {
+                                    builder.line_to(point);
+                                }
+                                builder.close();
+                            });
+                            frame.fill(&outline, poly_info.core_color);
+                            frame.stroke(
+                                &outline,
+                                Stroke {
+                                    width: 1.5,
+                                    style: stroke::Style::Solid(poly_info.border_color),
+                                    ..Stroke::default()
+                                },
+                            );
+                        }
+                        RenderingInformation::Line { positions, color } => {
+                            let mut drawing_points = positions.iter().map(|point| {
+                                let pos = converter.get_drawing_position(*point);
+                                Point::new(pos.x, pos.y)
+                            });
+                            let Some(first_point) = drawing_points.next() else {
+                                continue;
+                            };
+                            let line = Path::new(|builder| {
+                                builder.move_to(first_point);
+                                for point in drawing_points {
+                                    builder.line_to(point);
+                                }
+                            });
+                            frame.stroke(
+                                &line,
+                                Stroke {
+                                    width: PATH_WIDTH + PATH_CASING,
+                                    style: stroke::Style::Solid(PATH_CASING_COLOR),
+                                    line_cap: LineCap::Round,
+                                    line_join: LineJoin::Round,
+                                    ..Stroke::default()
+                                },
+                            );
+                            frame.stroke(
+                                &line,
+                                Stroke {
+                                    width: PATH_WIDTH,
+                                    style: stroke::Style::Solid(color),
+                                    line_cap: LineCap::Round,
+                                    line_join: LineJoin::Round,
+                                    ..Stroke::default()
+                                },
+                            );
+                        }
+                    }
+                }
+
+                draw_labels(frame, bounds.size(), &labels);
+
+                for arrow in &self.arrows {
+                    draw_arrow(frame, arrow.placement, arrow.color);
+                }
+            })
+    }
+
+    /// Everything that depends on the overlay interaction state. Deliberately *not*
+    /// cached, so a changed state shows up on the next redraw without anyone having
+    /// to invalidate a cache.
+    pub(crate) fn draw_annotation_interaction(
+        &self,
+        renderer: &Renderer,
+        bounds: Rectangle,
+        state: &AnnotationInteractionState,
+        cursor: Option<Point>,
+    ) -> Geometry<Renderer> {
+        let mut frame = Frame::new(renderer, bounds.size());
+
+        if let Some(target) = state.description_target()
+            && let Some(annotation) = self.annotation_info.get(&target.key)
+            && let Some(converter) = self.position_converter.as_ref()
+            && let Some(cursor_pos) =
+                cursor.map(|x| converter.get_latitude_longitude_for_pixel_point(x))
+            && let Some(description) = annotation.description(cursor_pos)
+        {
+            let label_pos = converter.get_drawing_position(target.anchor);
+            let padding = annotation.cull_bounds().pixel_padding();
+            fill_text_with_halo(
+                &mut frame,
+                Text {
+                    content: description,
+                    position: Point::new(label_pos.x + padding + DESCRIPTION_GAP, label_pos.y),
+                    color: TEXT_COLOR,
+                    size: FONT_SIZE.into(),
+                    ..Default::default()
+                },
+            );
+        }
+
+        frame.into_geometry()
+    }
+
+    /// The copyright overlay. Cached, it only depends on the widget size.
+    pub(crate) fn draw_copyright(
+        &self,
+        renderer: &Renderer,
+        bounds: Rectangle,
+    ) -> Geometry<Renderer> {
+        self.overlay_cache.draw(renderer, bounds.size(), |frame| {
+            self.print_copyright_text(bounds, frame);
+        })
+    }
+
+    /// The scale bar, measured at the latitude of the centre of the view.
+    pub(crate) fn draw_scale(&self, renderer: &Renderer, bounds: Rectangle) -> Geometry<Renderer> {
+        self.scale_cache.draw(renderer, bounds.size(), |frame| {
+            if let Some(bar) = scale_bar(
+                self.focal_point.position.latitude,
+                self.focal_point.continuous_zoom_level,
+                self.distance_units,
+            ) {
+                draw_scale_bar(frame, bounds.size(), &bar);
+            }
+        })
+    }
+}
+
+/// wilco: draws way point labels to the right of their symbols, skipping any
+/// that would overlap a label already placed or leave the view.
+fn draw_labels(
+    frame: &mut iced::advanced::graphics::geometry::Frame<Renderer>,
+    view: Size,
+    labels: &[(Vector, &crate::annotation_system::waypoint_system::WaypointLabel)],
+) {
+    // Glyph width estimate; exact text metrics are not available here, and
+    // a little slack between labels reads better anyway.
+    let char_width = LABEL_SIZE * 0.62;
+    let mut placed: Vec<Rectangle> = Vec::new();
+    for (at, label) in labels {
+        let rect = Rectangle {
+            x: at.x + LABEL_GAP - 1.0,
+            y: at.y - LABEL_SIZE * 0.5 - 1.0,
+            width: label.text.chars().count() as f32 * char_width + 2.0,
+            height: LABEL_SIZE + 2.0,
+        };
+        let inside = rect.x >= 0.0
+            && rect.y >= 0.0
+            && rect.x + rect.width <= view.width
+            && rect.y + rect.height <= view.height;
+        if !inside || placed.iter().any(|other| other.intersects(&rect)) {
+            continue;
+        }
+        placed.push(rect);
+        let text = Text {
+            content: label.text.clone(),
+            position: Point::new(at.x + LABEL_GAP, at.y),
+            color: label.color,
+            size: LABEL_SIZE.into(),
+            align_y: iced::alignment::Vertical::Center,
+            ..Text::default()
+        };
+        for (dx, dy) in [
+            (-1.0, -1.0),
+            (0.0, -1.0),
+            (1.0, -1.0),
+            (-1.0, 0.0),
+            (1.0, 0.0),
+            (-1.0, 1.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+        ] {
+            frame.fill_text(Text {
+                position: text.position + Vector::new(dx, dy),
+                color: label.halo,
+                ..text.clone()
+            });
+        }
+        frame.fill_text(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gui_system::LatitudeLongitude;
+
+    fn trier() -> FocalPoint {
+        FocalPoint {
+            position: LatitudeLongitude::new(49.75, 6.63),
+            continuous_zoom_level: 12.0,
+        }
+    }
+
+    fn bounds(width: f32, height: f32) -> Rectangle {
+        Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn area_focus_before_the_first_layout_waits_for_the_size() {
+        let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+        let dom = LatitudeLongitude::new(49.7554, 6.6436);
+        let target = FocusTarget::around(dom, 1_000.0);
+        widget.jump_to(&target);
+        // Nothing resolved yet, the view is still the start one.
+        assert_eq!(widget.focal_point.continuous_zoom_level, 12.0);
+
+        // Every event before the first application publishes, here two of them, and
+        // both carry the fitted view.
+        let size = Size::new(594.0, 492.0);
+        let first = widget.focal_point_to_publish(bounds(size.width, size.height));
+        let second = widget.focal_point_to_publish(bounds(size.width, size.height));
+        widget.apply_focal_point(first, bounds(size.width, size.height));
+        widget.apply_focal_point(second, bounds(size.width, size.height));
+        let expected = resolve_target(&target, trier(), size);
+        assert_eq!(
+            widget.focal_point.continuous_zoom_level,
+            expected.continuous_zoom_level
+        );
+        assert_ne!(expected.continuous_zoom_level, 12.0);
+
+        // Resolved once: what gets published next is the view as it is.
+        let published = widget.focal_point_to_publish(bounds(size.width, size.height));
+        assert_eq!(
+            published.continuous_zoom_level,
+            widget.focal_point.continuous_zoom_level
+        );
+    }
+
+    #[test]
+    fn radius_changes_the_fitted_zoom() {
+        let size = Size::new(594.0, 492.0);
+        let fitted_zoom = |radius| {
+            let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+            widget.jump_to(&FocusTarget::around(trier().position, radius));
+            widget
+                .focal_point_to_publish(bounds(size.width, size.height))
+                .continuous_zoom_level
+        };
+        // A tenth of the radius is about 3.3 levels closer, still below the cap.
+        let wide = fitted_zoom(1_000.0);
+        let close = fitted_zoom(150.0);
+        assert!(close - wide > 2.5, "{wide} vs {close}");
+    }
+
+    #[test]
+    fn position_focus_drops_a_waiting_area() {
+        let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+        widget.jump_to(&FocusTarget::around(trier().position, 1_000.0));
+        widget.jump_to(&FocusTarget::Position(trier().position));
+        let published = widget.focal_point_to_publish(bounds(594.0, 492.0));
+        assert_eq!(published.continuous_zoom_level, 12.0);
+    }
+
+    #[test]
+    fn annotation_reset_keeps_a_waiting_target() {
+        let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+        widget.jump_to(&FocusTarget::around(trier().position, 1_000.0));
+        widget.request_focal_reset();
+        let published = widget.focal_point_to_publish(bounds(594.0, 492.0));
+        assert_ne!(published.continuous_zoom_level, 12.0);
+    }
+
+    /// A widget that has been laid out once at 594 x 492 after `target`.
+    fn fitted_widget(target: &FocusTarget) -> MapWidget {
+        let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+        widget.jump_to(target);
+        let start = bounds(594.0, 492.0);
+        widget.apply_focal_point(widget.focal_point_to_publish(start), start);
+        widget
+    }
+
+    #[test]
+    fn fitted_targets_follow_a_resize() {
+        for target in [
+            FocusTarget::CompleteMap,
+            FocusTarget::around(trier().position, 1_000.0),
+        ] {
+            let widget = fitted_widget(&target);
+            let before = widget.focal_point.continuous_zoom_level;
+            // Twice the size in both directions is one level closer.
+            let after = widget
+                .focal_point_to_publish(bounds(1188.0, 984.0))
+                .continuous_zoom_level;
+            assert!(
+                (after - before - 1.0).abs() < 1e-4,
+                "{target:?}: {before} -> {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn user_move_ends_the_fit() {
+        let mut widget = fitted_widget(&FocusTarget::CompleteMap);
+        let before = widget.focal_point.continuous_zoom_level;
+        widget.release_fit();
+        let after = widget.focal_point_to_publish(bounds(1188.0, 984.0));
+        assert_eq!(after.continuous_zoom_level, before);
+    }
+
+    #[test]
+    fn position_jump_ends_the_fit() {
+        let mut widget = fitted_widget(&FocusTarget::CompleteMap);
+        widget.jump_to(&FocusTarget::Position(trier().position));
+        let start = bounds(594.0, 492.0);
+        widget.apply_focal_point(widget.focal_point_to_publish(start), start);
+        let before = widget.focal_point.continuous_zoom_level;
+        let after = widget.focal_point_to_publish(bounds(1188.0, 984.0));
+        assert_eq!(after.continuous_zoom_level, before);
+    }
+
+    #[test]
+    fn running_animation_is_not_cut_short_by_its_fit() {
+        let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+        widget.apply_focal_point(trier(), bounds(594.0, 492.0));
+        widget.animate_to(&FocusTarget::CompleteMap);
+        // An annotation change during the animation republishes the current view.
+        widget.request_focal_reset();
+        let published = widget.focal_point_to_publish(bounds(594.0, 492.0));
+        assert_eq!(published.continuous_zoom_level, 12.0);
+        // Once over, the fit takes over again.
+        widget.cancel_animation();
+        let fitted = widget
+            .fitted_view(Size::new(594.0, 492.0))
+            .expect("fit kept");
+        assert_ne!(fitted.continuous_zoom_level, 12.0);
+    }
+
+    #[test]
+    fn animation_starts_from_a_waiting_cut() {
+        let mut widget = MapWidget::new(0, String::new(), trier(), DistanceUnits::Metric);
+        widget.apply_focal_point(trier(), bounds(594.0, 492.0));
+        // Cut to Mertert, then move on to Köln.
+        let mertert = LatitudeLongitude::new(49.7031, 6.4797);
+        let koeln = LatitudeLongitude::new(50.9413, 6.9583);
+        let earlier = Instant::now();
+        widget.jump_to(&FocusTarget::Position(mertert));
+        widget.animate_to(&FocusTarget::Position(koeln));
+        assert!(!widget.focus_request.is_pending());
+        let animation = widget.animation.as_ref().expect("animation started");
+        let (begin, finished) = animation.sample(earlier);
+        assert!(!finished);
+        assert!((begin.position.latitude - mertert.latitude).abs() < 1e-9);
+        assert!((begin.position.longitude - mertert.longitude).abs() < 1e-9);
+    }
+}
