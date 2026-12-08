@@ -1,25 +1,25 @@
-# WILCO
+# wilco
 
-WILCO is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, shows you a readable flight briefing, and puts free ChartFox airport charts on screen, all in one place.
+wilco is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, shows you a readable flight briefing, and puts free ChartFox airport charts on screen, all in one place.
 
 <p align="center">
-  <img src="docs/images/charts-taxi.png" alt="WILCO Charts tab: the Heathrow Terminal 5 ground chart from ChartFox, with the X-Plane aircraft taxiing east on Taxiway B at 16 knots and a trail showing the turn off Taxiway C" width="820">
+  <img src="docs/images/charts-taxi.png" alt="wilco Charts tab: the Heathrow Terminal 5 ground chart from ChartFox, with the X-Plane aircraft taxiing east on Taxiway B at 16 knots and a trail showing the turn off Taxiway C" width="820">
   <br>
   <sub>Live taxi on a ChartFox ground chart: your X-Plane aircraft, its heading, ground speed and trail, right on the chart.</sub>
 </p>
 
 <table>
   <tr>
-    <td><img src="docs/images/flightplans.png" alt="WILCO Flightplans tab with the SimBrief plan loaded and two files downloaded" width="400"></td>
-    <td><img src="docs/images/ofp-briefing.png" alt="WILCO OFP Briefing tab showing flight info, route, weights and fuel" width="400"></td>
+    <td><img src="docs/images/flightplans.png" alt="wilco Flightplans tab with the SimBrief plan loaded and two files downloaded" width="400"></td>
+    <td><img src="docs/images/ofp-briefing.png" alt="wilco OFP Briefing tab showing flight info, route, weights and fuel" width="400"></td>
   </tr>
   <tr>
     <td align="center"><sub>Flightplans</sub></td>
     <td align="center"><sub>OFP Briefing</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/ofp-weather.png" alt="WILCO OFP Document tab, weather page with decoded METAR and TAF chips" width="400"></td>
-    <td><img src="docs/images/ofp-runway-analysis.png" alt="WILCO OFP Document tab, runway analysis page for takeoff and landing" width="400"></td>
+    <td><img src="docs/images/ofp-weather.png" alt="wilco OFP Document tab, weather page with decoded METAR and TAF chips" width="400"></td>
+    <td><img src="docs/images/ofp-runway-analysis.png" alt="wilco OFP Document tab, runway analysis page for takeoff and landing" width="400"></td>
   </tr>
   <tr>
     <td align="center"><sub>OFP Document: weather</sub></td>
@@ -31,9 +31,9 @@ Just unzip it and run it, no setup or install wizard involved.
 
 ## Why this exists
 
-Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft or addon wants, make sure your nav data is still current, and read through the OFP for route, fuel, and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places depending on what you're doing. WILCO does those things from one window instead of switching between SimBrief's website, your file manager, and a PDF reader.
+Getting ready for a flight in SimBrief usually means the same few steps every time: download the flightplan in whatever format your aircraft or addon wants, make sure your nav data is still current, and read through the OFP for route, fuel, and weather before you push back. It's all the same SimBrief data, just downloaded and read in different places depending on what you're doing. wilco does those things from one window instead of switching between SimBrief's website, your file manager, and a PDF reader.
 
-Runs natively on Windows, macOS, and Linux. WILCO is built in Rust and ships as a native binary for all three, and it's open source, so you can see exactly what it's doing with your files or build it yourself.
+Runs natively on Windows, macOS, and Linux. wilco is built in Rust and ships as a native binary for all three, and it's open source, so you can see exactly what it's doing with your files or build it yourself.
 
 ---
 
@@ -51,7 +51,7 @@ That's it. No installation wizard, the app runs straight from the unzipped folde
 
 ## First run: finding your SimBrief Pilot ID
 
-WILCO needs your **SimBrief Pilot ID** to know which flightplan is yours.
+wilco needs your **SimBrief Pilot ID** to know which flightplan is yours.
 
 This trips a lot of people up, so read this carefully: it's the **numeric ID**, not your username or display name.
 
@@ -60,7 +60,7 @@ You can find it two ways:
 - On the SimBrief dispatch page, look at the URL. It'll contain something like `...userid=123456`. That number is your ID.
 - On your SimBrief profile page, your Pilot ID is listed directly.
 
-Enter that number into WILCO once, and it'll remember it.
+Enter that number into wilco once, and it'll remember it.
 
 ---
 
@@ -68,13 +68,13 @@ Enter that number into WILCO once, and it'll remember it.
 
 ### Flightplans
 
-Tick the file formats your aircraft or add-ons need (PDF, FMS, X-Plane native format, etc.), then hit **Fetch and Download**. WILCO drops each file into the correct X-Plane folder automatically, no manual copy-pasting required.
+Tick the file formats your aircraft or add-ons need (PDF, FMS, X-Plane native format, etc.), then hit **Fetch and Download**. wilco drops each file into the correct X-Plane folder automatically, no manual copy-pasting required.
 
-Turn on **Auto-Update** and WILCO will quietly check SimBrief every 30 seconds while you're planning, and hand you the new plan the moment it's ready. Handy if you're still tweaking fuel or route in SimBrief.
+Turn on **Auto-Update** and wilco will quietly check SimBrief every 30 seconds while you're planning, and hand you the new plan the moment it's ready. Handy if you're still tweaking fuel or route in SimBrief.
 
 ### AIRAC
 
-Point WILCO at the folder where your Navigraph AIRAC ZIP downloads land, then enable the add-ons you actually fly with (WILCO supports around a dozen popular ones). Click **Install** once, and it updates every enabled add-on's nav data in one go, instead of unzipping into each add-on's folder by hand, one at a time.
+Point wilco at the folder where your Navigraph AIRAC ZIP downloads land, then enable the add-ons you actually fly with (wilco supports around a dozen popular ones). Click **Install** once, and it updates every enabled add-on's nav data in one go, instead of unzipping into each add-on's folder by hand, one at a time.
 
 ### OFP Briefing
 
@@ -96,14 +96,14 @@ A native, paginated version of the OFP, laid out like the real SimBrief pages in
 Airport charts from [ChartFox](https://chartfox.org), the free community chart index, with your X-Plane aircraft drawn live on any chart ChartFox has georeferenced. Good for taxi: zoom into the ground chart, turn on **Follow**, and the chart keeps you centred as you roll, leaving a trail behind you.
 
 <p align="center">
-  <img src="docs/images/charts-aerodrome.png" alt="WILCO Charts tab: the full Heathrow aerodrome chart with GEO badges in the chart list and the aircraft marker placed on the airfield" width="820">
+  <img src="docs/images/charts-aerodrome.png" alt="wilco Charts tab: the full Heathrow aerodrome chart with GEO badges in the chart list and the aircraft marker placed on the airfield" width="820">
 </p>
 
-1. Click **Sign in to ChartFox**. Your browser opens, you approve WILCO with your ChartFox account, and you are signed in.
+1. Click **Sign in to ChartFox**. Your browser opens, you approve wilco with your ChartFox account, and you are signed in.
 2. Type an airport (or tap DEP / ARR / ALTN from your loaded plan) and pick a chart. Charts marked **GEO** can show your aircraft.
    - Narrow the list with the **GND / SID / STAR / APP / REF** tabs or **GEO only**, or search by name, runway or type (`27L ils`). Enter opens the first match.
    - Approaches are tagged with their runway and sorted by it.
-3. Tick **Show my aircraft on charts**. WILCO listens to X-Plane over UDP (port 49000, on by default in X-Plane 11 and 12). Nothing to install in the sim.
+3. Tick **Show my aircraft on charts**. wilco listens to X-Plane over UDP (port 49000, on by default in X-Plane 11 and 12). Nothing to install in the sim.
 
 Running X-Plane on another PC? Put that PC's IP in **sim address** and allow UDP 49000 through its firewall.
 
@@ -127,7 +127,7 @@ Chart data powered by ChartFox. Not for real-world navigation.
 
 ## Where do the files actually go?
 
-Most formats go straight into X-Plane's own standard folders once you've set your **X-Plane root path** in WILCO. Just do this once and forget about it.
+Most formats go straight into X-Plane's own standard folders once you've set your **X-Plane root path** in wilco. Just do this once and forget about it.
 
 The one exception: **TDS/GTNXi** doesn't have a standard install location, so that one needs its target folder set manually the first time.
 
@@ -139,15 +139,15 @@ The one exception: **TDS/GTNXi** doesn't have a standard install location, so th
 A target folder probably isn't set for that format yet. Check the Flightplans tab and make sure a destination is configured.
 
 **"AIRAC cycle not found"**
-This usually means WILCO hasn't detected an installed cycle yet. Make sure your X-Plane root path is set. If it's already set, it may just mean nothing's been installed there yet.
+This usually means wilco hasn't detected an installed cycle yet. Make sure your X-Plane root path is set. If it's already set, it may just mean nothing's been installed there yet.
 
 **macOS won't open the app / "unidentified developer"**
 The macOS build isn't signed or notarized, so Gatekeeper blocks it on first launch. Right-click (or Control-click) `wilco` and choose Open, then confirm in the dialog that pops up. You only need to do this once. If that doesn't work, run this once from Terminal in the folder you extracted it to: `xattr -d com.apple.quarantine wilco`
 
 **Charts: "Port 47219 is busy"**
-Something else is using the sign-in port. Close it, or change the redirect port in the Charts tab (and in your ChartFox app registration if you built WILCO yourself).
+Something else is using the sign-in port. Close it, or change the redirect port in the Charts tab (and in your ChartFox app registration if you built wilco yourself).
 
 **Charts: aircraft never appears**
-Check the lamp next to X-PLANE POSITION. Amber means WILCO is asking but X-Plane isn't answering: make sure a flight is loaded and nothing blocks UDP 49000. If the lamp is green but there's no aircraft, the open chart isn't georeferenced (no GEO badge).
+Check the lamp next to X-PLANE POSITION. Amber means wilco is asking but X-Plane isn't answering: make sure a flight is loaded and nothing blocks UDP 49000. If the lamp is green but there's no aircraft, the open chart isn't georeferenced (no GEO badge).
 
 If something still isn't working, open an [issue on GitHub](https://github.com/abdullahwaqar/wilco/issues) with what you tried and what happened.

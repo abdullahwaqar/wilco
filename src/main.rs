@@ -20,18 +20,19 @@ mod xplane;
 use app::Wilco;
 
 fn main() -> iced::Result {
-    // Must run before the window and its GPU device exist. With antialiasing
-    // on, iced asks wgpu for the high-performance adapter by default, which
-    // on a hybrid laptop wakes the dedicated GPU for a 2D app.
     config::load().config.graphics.apply();
 
     iced::application(Wilco::title, Wilco::update, Wilco::view)
         .theme(Wilco::theme)
-        // Pin the bundled face. Left to the generic sans-serif, each OS
-        // picked its own font, and some had no arrow glyph (rendered as tofu).
         .default_font(style::UI)
         .subscription(Wilco::subscription)
-        .window_size(iced::Size::new(1240.0, 900.0))
+        .window(iced::window::Settings {
+            size: iced::Size::new(1240.0, 900.0),
+            // The rail has no scroll; below ~370px tall its footer
+            // (Settings, Help, License) would be clipped.
+            min_size: Some(iced::Size::new(640.0, 480.0)),
+            ..iced::window::Settings::default()
+        })
         .antialiasing(true)
         .run_with(Wilco::new)
 }

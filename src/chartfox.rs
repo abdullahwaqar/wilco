@@ -287,11 +287,11 @@ async fn wait_for_code(listener: &tokio::net::TcpListener, state: &str) -> Resul
 
         let (ok, page) = match (get("state"), get("code"), get("error")) {
             (_, _, Some(error)) => (Err(format!("ChartFox refused the sign-in: {error}")), "Sign-in was cancelled. You can close this tab."),
-            (Some(s), Some(code), None) if s == state => (Ok(code), "Signed in to ChartFox. You can close this tab and go back to WILCO."),
-            _ => (Err("The sign-in answer did not match. Try again.".to_string()), "Something did not match. Go back to WILCO and try again."),
+            (Some(s), Some(code), None) if s == state => (Ok(code), "Signed in to ChartFox. You can close this tab and go back to wilco."),
+            _ => (Err("The sign-in answer did not match. Try again.".to_string()), "Something did not match. Go back to wilco and try again."),
         };
         let body = format!(
-            "<!doctype html><meta charset=utf-8><title>WILCO</title><body style=\"font:16px system-ui;background:#0a0f14;color:#dce6f0;display:grid;place-items:center;height:100vh;margin:0\"><p>{page}</p>"
+            "<!doctype html><meta charset=utf-8><title>wilco</title><body style=\"font:16px system-ui;background:#0a0f14;color:#dce6f0;display:grid;place-items:center;height:100vh;margin:0\"><p>{page}</p>"
         );
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -398,7 +398,7 @@ pub const SIGN_IN_AGAIN: &str = "Your ChartFox session ended. Sign in again.";
 
 fn http() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent(concat!("WILCO/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("wilco/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(60))
         .build()
         .unwrap_or_default()
