@@ -24,6 +24,7 @@ fn main() -> iced::Result {
 
     iced::application(Wilco::title, Wilco::update, Wilco::view)
         .theme(Wilco::theme)
+        .font(icons::FONT_BYTES)
         .default_font(style::UI)
         .subscription(Wilco::subscription)
         .window(iced::window::Settings {

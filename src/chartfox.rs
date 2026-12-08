@@ -117,11 +117,14 @@ fn random_url_safe(bytes: usize) -> Result<String, String> {
 }
 
 fn base64_url(data: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(data.len() * 4 / 3 + 3);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         let chars = [(n >> 18) & 63, (n >> 12) & 63, (n >> 6) & 63, n & 63];
         for &c in chars.iter().take(chunk.len() + 1) {
@@ -229,7 +232,9 @@ pub async fn sign_in(client_id: String, port: u16) -> Result<Token, String> {
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
-        .map_err(|e| format!("Port {port} is busy ({e}). Close whatever uses it, or pick another port."))?;
+        .map_err(|e| {
+            format!("Port {port} is busy ({e}). Close whatever uses it, or pick another port.")
+        })?;
 
     let verifier = random_url_safe(48)?;
     let challenge = base64_url(&sha256(verifier.as_bytes()));
@@ -277,18 +282,34 @@ async fn wait_for_code(listener: &tokio::net::TcpListener, state: &str) -> Resul
         // Browsers also ask for /favicon.ico. Ignore anything else.
         if !target.starts_with("/callback") {
             let _ = stream
-                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
                 .await;
             continue;
         }
 
         let params = parse_query(target);
-        let get = |key: &str| params.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let get = |key: &str| {
+            params
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
 
         let (ok, page) = match (get("state"), get("code"), get("error")) {
-            (_, _, Some(error)) => (Err(format!("ChartFox refused the sign-in: {error}")), "Sign-in was cancelled. You can close this tab."),
-            (Some(s), Some(code), None) if s == state => (Ok(code), "Signed in to ChartFox. You can close this tab and go back to wilco."),
-            _ => (Err("The sign-in answer did not match. Try again.".to_string()), "Something did not match. Go back to wilco and try again."),
+            (_, _, Some(error)) => (
+                Err(format!("ChartFox refused the sign-in: {error}")),
+                "Sign-in was cancelled. You can close this tab.",
+            ),
+            (Some(s), Some(code), None) if s == state => (
+                Ok(code),
+                "Signed in to ChartFox. You can close this tab and go back to wilco.",
+            ),
+            _ => (
+                Err("The sign-in answer did not match. Try again.".to_string()),
+                "Something did not match. Go back to wilco and try again.",
+            ),
         };
         let body = format!(
             "<!doctype html><meta charset=utf-8><title>wilco</title><body style=\"font:16px system-ui;background:#0a0f14;color:#dce6f0;display:grid;place-items:center;height:100vh;margin:0\"><p>{page}</p>"
@@ -357,7 +378,9 @@ async fn request_token(form: &[(&str, &str)], keep_refresh: Option<&str>) -> Res
             .or_else(|| body.get("message"))
             .and_then(Value::as_str)
             .unwrap_or("unknown error");
-        return Err(format!("ChartFox token request failed ({status}): {reason}"));
+        return Err(format!(
+            "ChartFox token request failed ({status}): {reason}"
+        ));
     }
     let access = str_of(&body, "access_token").ok_or("ChartFox sent no access token.")?;
     let refresh = str_of(&body, "refresh_token")
@@ -527,7 +550,13 @@ pub struct ChartEntry {
 }
 
 impl ChartEntry {
-    pub fn new(id: String, name: String, code: String, category: Category, georeferenced: bool) -> Self {
+    pub fn new(
+        id: String,
+        name: String,
+        code: String,
+        category: Category,
+        georeferenced: bool,
+    ) -> Self {
         let runway = (category == Category::Approach)
             .then(|| runway_of(&name))
             .flatten();
@@ -598,9 +627,12 @@ fn runway_of(name: &str) -> Option<String> {
     use regex::Regex;
     use std::sync::LazyLock;
     static PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
-        let more = r"(?:\s*(?:/|&|\bAND\b|\bOR\b)\s*(?:(?:3[0-6]|[12][0-9]|0?[1-9])[LRC]?|[LRC])\b)*";
+        let more =
+            r"(?:\s*(?:/|&|\bAND\b|\bOR\b)\s*(?:(?:3[0-6]|[12][0-9]|0?[1-9])[LRC]?|[LRC])\b)*";
         [
-            format!(r"(?i)\b(?:RWYS?|RUNWAYS?)[\s.:_-]*((?:3[0-6]|[12][0-9]|0?[1-9])[LRC]?\b{more})"),
+            format!(
+                r"(?i)\b(?:RWYS?|RUNWAYS?)[\s.:_-]*((?:3[0-6]|[12][0-9]|0?[1-9])[LRC]?\b{more})"
+            ),
             format!(r"(?i)\b((?:3[0-6]|[12][0-9]|0?[1-9])[LRC]\b{more})"),
             format!(r"(?i)\b((?:3[0-6]|[12][0-9]|0[1-9])\b{more})"),
         ]
@@ -621,7 +653,10 @@ fn runway_of(name: &str) -> Option<String> {
         if let Some(n) = part.get(1) {
             number = n.as_str().parse().ok()?;
         }
-        let side = part.get(2).or_else(|| part.get(3)).map_or("", |m| m.as_str());
+        let side = part
+            .get(2)
+            .or_else(|| part.get(3))
+            .map_or("", |m| m.as_str());
         let runway = format!("{number:02}{}", side.to_ascii_uppercase());
         if !out.contains(&runway) {
             out.push(runway);
@@ -712,7 +747,11 @@ pub struct ChartList {
     pub token: Token,
 }
 
-pub async fn list_charts(client_id: String, token: Token, icao: String) -> Result<ChartList, String> {
+pub async fn list_charts(
+    client_id: String,
+    token: Token,
+    icao: String,
+) -> Result<ChartList, String> {
     let icao = icao.trim().to_ascii_uppercase();
     if icao.len() < 3 || icao.len() > 4 || !icao.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(format!("\"{icao}\" is not an airport code."));
@@ -721,8 +760,12 @@ pub async fn list_charts(client_id: String, token: Token, icao: String) -> Resul
     let mut charts = Vec::new();
     let mut page = 1u32;
     loop {
-        let (body, used) =
-            get_json(&client_id, token, &format!("/v2/airports/{icao}/charts?page={page}")).await?;
+        let (body, used) = get_json(
+            &client_id,
+            token,
+            &format!("/v2/airports/{icao}/charts?page={page}"),
+        )
+        .await?;
         token = used;
         match body.get("data") {
             Some(Value::Array(items)) => charts.extend(items.iter().filter_map(entry_from)),
@@ -737,7 +780,10 @@ pub async fn list_charts(client_id: String, token: Token, icao: String) -> Resul
             _ => {}
         }
         let meta = body.get("meta").unwrap_or(&body);
-        let current = meta.get("current_page").and_then(Value::as_u64).unwrap_or(1);
+        let current = meta
+            .get("current_page")
+            .and_then(Value::as_u64)
+            .unwrap_or(1);
         let last = meta.get("last_page").and_then(Value::as_u64).unwrap_or(1);
         if current >= last || page >= 40 {
             break;
@@ -745,7 +791,11 @@ pub async fn list_charts(client_id: String, token: Token, icao: String) -> Resul
         page += 1;
     }
     sort_charts(&mut charts);
-    Ok(ChartList { icao, charts, token })
+    Ok(ChartList {
+        icao,
+        charts,
+        token,
+    })
 }
 
 /// "RNP Z 27L" sorts before "RNP Z 9R" by number, not by text.
@@ -809,10 +859,22 @@ pub struct ChartLoad {
 /// labels zoomed in, small enough to stay under ~40 MB of RGBA.
 const RENDER_LONG_SIDE: f32 = 3200.0;
 
-pub async fn load_chart(client_id: String, token: Token, entry: ChartEntry) -> Result<ChartLoad, String> {
-    let (detail, token) =
-        get_json(&client_id, token, &format!("/v2/charts/{}", url_encode(&entry.id))).await?;
-    let detail = detail.get("data").filter(|d| d.is_object()).unwrap_or(&detail).clone();
+pub async fn load_chart(
+    client_id: String,
+    token: Token,
+    entry: ChartEntry,
+) -> Result<ChartLoad, String> {
+    let (detail, token) = get_json(
+        &client_id,
+        token,
+        &format!("/v2/charts/{}", url_encode(&entry.id)),
+    )
+    .await?;
+    let detail = detail
+        .get("data")
+        .filter(|d| d.is_object())
+        .unwrap_or(&detail)
+        .clone();
 
     // Prefer ChartFox's own hosted copy. Never touch `source_url`.
     let file_url = detail
@@ -975,7 +1037,13 @@ mod tests {
     }
 
     fn approach(name: &str) -> ChartEntry {
-        ChartEntry::new(name.into(), name.into(), String::new(), Category::Approach, false)
+        ChartEntry::new(
+            name.into(),
+            name.into(),
+            String::new(),
+            Category::Approach,
+            false,
+        )
     }
 
     #[test]
@@ -998,7 +1066,9 @@ mod tests {
     #[test]
     fn search_matches_how_pilots_type() {
         let chart = approach("ILS/DME RWY 09L");
-        for hit in ["", "ils", "9l", "09L", "rwy9l", "9l ils", "approach", "app", "ILS/DME", "/"] {
+        for hit in [
+            "", "ils", "9l", "09L", "rwy9l", "9l ils", "approach", "app", "ILS/DME", "/",
+        ] {
             assert!(chart.matches(hit), "{hit:?} should match");
         }
         for miss in ["27", "9r", "ils 27", "sid"] {
@@ -1006,7 +1076,13 @@ mod tests {
         }
         assert!(!approach("ILS RWY 19L").matches("9L"));
         assert!(approach("ILS RWY 27L/R").matches("27r"));
-        let sid = ChartEntry::new("1".into(), "BPK 7F".into(), String::new(), Category::Departure, false);
+        let sid = ChartEntry::new(
+            "1".into(),
+            "BPK 7F".into(),
+            String::new(),
+            Category::Departure,
+            false,
+        );
         assert!(sid.matches("bpk7f") && sid.matches("sid"));
     }
 
@@ -1015,7 +1091,10 @@ mod tests {
         let mut charts = ["VOR-A", "RNP RWY 27L", "ILS RWY 27L", "RNP RWY 09L"].map(approach);
         sort_charts(&mut charts);
         let names: Vec<_> = charts.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["RNP RWY 09L", "ILS RWY 27L", "RNP RWY 27L", "VOR-A"]);
+        assert_eq!(
+            names,
+            ["RNP RWY 09L", "ILS RWY 27L", "RNP RWY 27L", "VOR-A"]
+        );
     }
 
     /// End-to-end: a PDF chart drawn with targets at known positions must
@@ -1030,7 +1109,8 @@ mod tests {
         let dir = std::path::PathBuf::from(dir);
         let pdf = std::fs::read(dir.join("chart.pdf")).unwrap();
         let meta: Value =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("chart.json")).unwrap()).unwrap();
+            serde_json::from_str(&std::fs::read_to_string(dir.join("chart.json")).unwrap())
+                .unwrap();
         let georef: GeoRef = serde_json::from_value(meta["georef"].clone()).unwrap();
 
         let (w, h, rgba) = rasterize(pdf, 0).unwrap();
@@ -1042,7 +1122,10 @@ mod tests {
             let (x, y) = ((p.x * w as f64) as u32, (p.y * h as f64) as u32);
             let i = ((y * w + x) * 4) as usize;
             let luma = rgba[i] as u32 + rgba[i + 1] as u32 + rgba[i + 2] as u32;
-            assert!(luma < 60, "{name} at ({x},{y}) is not on its dot (luma {luma})");
+            assert!(
+                luma < 60,
+                "{name} at ({x},{y}) is not on its dot (luma {luma})"
+            );
         }
     }
 

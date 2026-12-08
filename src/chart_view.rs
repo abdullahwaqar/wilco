@@ -9,7 +9,9 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{
     button, checkbox, column, container, row, scrollable, text, text_input, Column, Space,
 };
-use iced::{keyboard, mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{
+    keyboard, mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vector,
+};
 
 use crate::annotate::{self, Ink, Kind, Pt, Tool};
 use crate::chartfox::{self, Category};
@@ -81,7 +83,7 @@ fn connect_card(state: &State) -> Element<'_, Msg> {
     // reads as intro / fields / action rather than one even list.
     let intro = column![
         row![
-            icons::view::<Msg>(Icon::Chart, style::CYAN, 20.0),
+            icons::view::<Msg>(Icon::Map, style::CYAN, 20.0),
             text("Charts from ChartFox")
                 .size(size::VALUE)
                 .color(style::TEXT),
@@ -124,7 +126,7 @@ fn connect_card(state: &State) -> Element<'_, Msg> {
 
     let sign_in = button(
         row![
-            icons::view::<Msg>(Icon::Pilot, style::CYAN, 18.0),
+            icons::view::<Msg>(Icon::User, style::CYAN, 18.0),
             text(if state.signing_in {
                 "Waiting for browser…"
             } else {
@@ -177,7 +179,12 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
             .width(Length::Fill)
             .style(style::input),
         button(
-            text(if state.list_busy { "Finding…" } else { "Find charts" }).size(size::BODY)
+            text(if state.list_busy {
+                "Finding…"
+            } else {
+                "Find charts"
+            })
+            .size(size::BODY)
         )
         .style(style::primary)
         .padding(style::pad(8.0, 12.0))
@@ -244,9 +251,13 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
         if state.filter.category.is_none() {
             group = group.push(
                 container(
-                    text(format!("{} · {}", category.label().to_uppercase(), entries.len()))
-                        .size(size::CAPTION)
-                        .color(style::category(category)),
+                    text(format!(
+                        "{} · {}",
+                        category.label().to_uppercase(),
+                        entries.len()
+                    ))
+                    .size(size::CAPTION)
+                    .color(style::category(category)),
                 )
                 .padding(iced::Padding {
                     bottom: 4.0,
@@ -264,7 +275,9 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
         return stack
             .push(
                 column![
-                    text("No charts match.").size(size::BODY).color(style::MUTED),
+                    text("No charts match.")
+                        .size(size::BODY)
+                        .color(style::MUTED),
                     button(text("Show all charts").size(size::SMALL))
                         .style(style::secondary)
                         .padding(style::pad(6.0, 10.0))
@@ -300,7 +313,7 @@ fn filter_bar(state: &State) -> Element<'_, Msg> {
     .spacing(6)
     .align_y(Vertical::Center);
     if !filter.query.is_empty() {
-        search = search.push(tool(Icon::Close, Some(Msg::Query(String::new()))));
+        search = search.push(tool(Icon::X, Some(Msg::Query(String::new()))));
     }
 
     // Tabs stay put while typing; only their counts follow the search.
@@ -322,10 +335,14 @@ fn filter_bar(state: &State) -> Element<'_, Msg> {
     }
 
     let summary = row![
-        text(format!("{} of {} charts", state.shown().count(), state.list.len()))
-            .size(size::CAPTION)
-            .color(style::SUBTLE)
-            .width(Length::Fill),
+        text(format!(
+            "{} of {} charts",
+            state.shown().count(),
+            state.list.len()
+        ))
+        .size(size::CAPTION)
+        .color(style::SUBTLE)
+        .width(Length::Fill),
         checkbox("GEO only", filter.geo_only)
             .on_toggle(Msg::GeoOnly)
             .size(14)
@@ -370,15 +387,12 @@ fn chart_row<'a>(state: &'a State, entry: &'a chartfox::ChartEntry) -> Element<'
     if loading {
         title = title.push(text("Loading…").size(size::CAPTION).color(style::CYAN));
     } else if !entry.code.is_empty() && entry.code != entry.name {
-        title = title.push(
-            text(&entry.code)
-                .size(size::CAPTION)
-                .color(style::SUBTLE),
-        );
+        title = title.push(text(&entry.code).size(size::CAPTION).color(style::SUBTLE));
     }
 
-    let mut line = row![container(Space::new(Length::Fixed(3.0), Length::Fixed(18.0)))
-        .style(style::swatch(accent))]
+    let mut line = row![
+        container(Space::new(Length::Fixed(3.0), Length::Fixed(18.0))).style(style::swatch(accent))
+    ]
     .spacing(8)
     .align_y(Vertical::Center);
     if let Some(runway) = &entry.runway {
@@ -455,7 +469,9 @@ fn xplane_section(state: &State) -> Element<'_, Msg> {
     };
     stack = stack.push(
         row![
-            column![caption("sim address"), host].spacing(4).width(Length::Fill),
+            column![caption("sim address"), host]
+                .spacing(4)
+                .width(Length::Fill),
             column![caption("udp port"), port].spacing(4),
         ]
         .spacing(8),
@@ -477,7 +493,7 @@ fn stage(state: &State) -> Element<'_, Msg> {
         };
         return container(
             column![
-                icons::view::<Msg>(Icon::Chart, style::FAINT, 40.0),
+                icons::view::<Msg>(Icon::Map, style::FAINT, 40.0),
                 text(message).size(size::BODY).color(style::MUTED),
             ]
             .spacing(12)
@@ -492,9 +508,7 @@ fn stage(state: &State) -> Element<'_, Msg> {
     let can_follow = state.aircraft_on_chart().is_some();
 
     let title = column![
-        text(&open.chart.name)
-            .size(size::VALUE)
-            .color(style::TEXT),
+        text(&open.chart.name).size(size::VALUE).color(style::TEXT),
         text(if open.chart.source.is_empty() {
             chartfox::CREDIT.to_string()
         } else {
@@ -529,7 +543,10 @@ fn stage(state: &State) -> Element<'_, Msg> {
             can_follow.then_some(Msg::Follow(!state.follow)),
         ),
         row![
-            tool(Icon::Minus, (state.camera.scale > MIN_SCALE).then_some(Msg::ZoomOut)),
+            tool(
+                Icon::Minus,
+                (state.camera.scale > MIN_SCALE).then_some(Msg::ZoomOut)
+            ),
             container(
                 text(format!("{:.0}%", state.camera.scale * 100.0))
                     .size(size::SMALL)
@@ -538,8 +555,11 @@ fn stage(state: &State) -> Element<'_, Msg> {
             )
             .width(Length::Fixed(52.0))
             .align_x(Horizontal::Center),
-            tool(Icon::Plus, (state.camera.scale < MAX_SCALE).then_some(Msg::ZoomIn)),
-            tool(Icon::Fit, Some(Msg::Fit)),
+            tool(
+                Icon::Plus,
+                (state.camera.scale < MAX_SCALE).then_some(Msg::ZoomIn)
+            ),
+            tool(Icon::Maximize, Some(Msg::Fit)),
         ]
         .spacing(2)
         .align_y(Vertical::Center),
@@ -561,35 +581,40 @@ fn stage(state: &State) -> Element<'_, Msg> {
             .height(Length::Fill),
     ];
 
-    let readout: Element<'_, Msg> = match (state.live, state.fix) {
-        (false, _) => text("Turn on “Show my aircraft” to see where you are.")
-            .size(size::SMALL)
-            .color(style::SUBTLE)
-            .into(),
-        (true, None) => text("Waiting for a position from X-Plane…")
-            .size(size::SMALL)
-            .color(style::SUBTLE)
-            .into(),
-        (true, Some(fix)) => {
-            let mut line = row![
-                readout_value("GS", format!("{:>3.0} kt", fix.ground_speed)),
-                readout_value("HDG", format!("{:03.0}°", fix.heading.rem_euclid(360.0))),
-                readout_value("POS", format_position(fix.lat, fix.lon)),
-            ]
-            .spacing(18)
-            .align_y(Vertical::Center);
-            if !georef {
-                line = line.push(
+    let readout: Element<'_, Msg> =
+        match (state.live, state.fix) {
+            (false, _) => text("Turn on “Show my aircraft” to see where you are.")
+                .size(size::SMALL)
+                .color(style::SUBTLE)
+                .into(),
+            (true, None) => text("Waiting for a position from X-Plane…")
+                .size(size::SMALL)
+                .color(style::SUBTLE)
+                .into(),
+            (true, Some(fix)) => {
+                let mut line = row![
+                    readout_value("GS", format!("{:>3.0} kt", fix.ground_speed)),
+                    readout_value("HDG", format!("{:03.0}°", fix.heading.rem_euclid(360.0))),
+                    readout_value("POS", format_position(fix.lat, fix.lon)),
+                ]
+                .spacing(18)
+                .align_y(Vertical::Center);
+                if !georef {
+                    line = line.push(
                     text("This chart is not georeferenced, so the aircraft cannot be placed on it.")
                         .size(size::SMALL)
                         .color(style::AMBER),
                 );
-            } else if !can_follow {
-                line = line.push(text("Aircraft is off this chart.").size(size::SMALL).color(style::AMBER));
+                } else if !can_follow {
+                    line = line.push(
+                        text("Aircraft is off this chart.")
+                            .size(size::SMALL)
+                            .color(style::AMBER),
+                    );
+                }
+                line.into()
             }
-            line.into()
-        }
-    };
+        };
 
     let footer = row![
         readout,
@@ -626,9 +651,8 @@ fn stage(state: &State) -> Element<'_, Msg> {
 
 /// Second toolbar row, shown while drawing.
 fn drawing_bar(state: &State, tool_now: Tool) -> Element<'_, Msg> {
-    let pick = |icon, label, tool| {
-        tool_toggle(icon, label, tool_now == tool, Some(Msg::Tool(Some(tool))))
-    };
+    let pick =
+        |icon, label, tool| tool_toggle(icon, label, tool_now == tool, Some(Msg::Tool(Some(tool))));
     let inks = Ink::ALL.into_iter().fold(row![].spacing(4), |r, ink| {
         r.push(
             button(
@@ -655,10 +679,10 @@ fn drawing_bar(state: &State, tool_now: Tool) -> Element<'_, Msg> {
             Space::new(Length::Fixed(6.0), Length::Shrink),
             inks,
             Space::new(Length::Fill, Length::Shrink),
-            tool(Icon::Undo, state.book.can_undo().then_some(Msg::Undo)),
-            tool(Icon::Redo, state.book.can_redo().then_some(Msg::Redo)),
+            tool(Icon::Undo2, state.book.can_undo().then_some(Msg::Undo)),
+            tool(Icon::Redo2, state.book.can_redo().then_some(Msg::Redo)),
             tool(
-                Icon::Trash,
+                Icon::Trash2,
                 (!state.book.strokes().is_empty()).then_some(Msg::ClearDrawings),
             ),
         ]
@@ -708,7 +732,12 @@ fn tool(icon: Icon, on_press: Option<Msg>) -> Element<'static, Msg> {
         .into()
 }
 
-fn tool_toggle(icon: Icon, label: &'static str, on: bool, on_press: Option<Msg>) -> Element<'static, Msg> {
+fn tool_toggle(
+    icon: Icon,
+    label: &'static str,
+    on: bool,
+    on_press: Option<Msg>,
+) -> Element<'static, Msg> {
     let enabled = on_press.is_some();
     let colour = match (on, enabled) {
         (_, false) => style::FAINT,
@@ -886,7 +915,13 @@ impl<'a> Viewer<'a> {
         let (width, colour) = match kind {
             Kind::Route => (ROUTE_WIDTH, style::ink(ink)),
             Kind::Pen => (scaled.max(1.5), style::ink(ink)),
-            Kind::Highlighter => (scaled.max(4.0), Color { a: 0.38, ..style::ink(ink) }),
+            Kind::Highlighter => (
+                scaled.max(4.0),
+                Color {
+                    a: 0.38,
+                    ..style::ink(ink)
+                },
+            ),
         };
         if rest.is_empty() {
             frame.fill(&Path::circle(first, width / 2.0), colour);
@@ -906,7 +941,16 @@ impl<'a> Viewer<'a> {
                 .with_line_join(canvas::LineJoin::Round)
         };
         if kind == Kind::Route {
-            frame.stroke(&path, line(width + 3.0, Color { a: 0.8, ..Color::WHITE }));
+            frame.stroke(
+                &path,
+                line(
+                    width + 3.0,
+                    Color {
+                        a: 0.8,
+                        ..Color::WHITE
+                    },
+                ),
+            );
         }
         frame.stroke(&path, line(width, colour));
     }
@@ -965,7 +1009,13 @@ impl<'a> Viewer<'a> {
             self.book.strokes().last(),
         ) {
             if let Some(&last) = s.points.last() {
-                self.draw_stroke(frame, s.kind, s.ink, s.width, &[last, self.to_fraction(size, p)]);
+                self.draw_stroke(
+                    frame,
+                    s.kind,
+                    s.ink,
+                    s.width,
+                    &[last, self.to_fraction(size, p)],
+                );
             }
         }
         if let Gesture::Ink { stroke, .. } = gesture {
@@ -1223,7 +1273,9 @@ impl canvas::Program<Msg> for Viewer<'_> {
             memo.saved.clear();
             memo.saved_for.set(Some(key));
         }
-        let saved = memo.saved.draw(renderer, size, |frame| self.draw_saved(frame));
+        let saved = memo
+            .saved
+            .draw(renderer, size, |frame| self.draw_saved(frame));
         self.draw_pending(&mut frame, &memo.gesture, cursor.position_in(bounds));
 
         // Taxi trail.
@@ -1249,7 +1301,10 @@ impl canvas::Program<Msg> for Viewer<'_> {
                 &path,
                 Stroke::default()
                     .with_width(2.5)
-                    .with_color(Color { a: 0.85, ..style::OWNSHIP })
+                    .with_color(Color {
+                        a: 0.85,
+                        ..style::OWNSHIP
+                    })
                     .with_line_cap(canvas::LineCap::Round)
                     .with_line_join(canvas::LineJoin::Round),
             );
@@ -1286,7 +1341,10 @@ impl canvas::Program<Msg> for Viewer<'_> {
                 );
                 frame.fill(
                     &Path::rounded_rectangle(pill.position(), pill.size(), 6.0.into()),
-                    Color { a: 0.88, ..style::BASE },
+                    Color {
+                        a: 0.88,
+                        ..style::BASE
+                    },
                 );
                 frame.fill_text(Text {
                     content: label,
@@ -1303,7 +1361,12 @@ impl canvas::Program<Msg> for Viewer<'_> {
         vec![saved, frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, memo: &Memo, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn mouse_interaction(
+        &self,
+        memo: &Memo,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
         if self.layer == Layer::Sheet {
             mouse::Interaction::default()
         } else if matches!(memo.gesture, Gesture::Pan { .. }) {
@@ -1322,9 +1385,24 @@ impl canvas::Program<Msg> for Viewer<'_> {
 /// tail and rotated to `heading` (radians, clockwise from screen-up).
 fn ownship_path(at: Point, heading: f32, span: f32) -> Path {
     const OUTLINE: [(f32, f32); 18] = [
-        (12.0, 2.0), (13.1, 3.3), (13.1, 8.7), (21.0, 13.0), (21.0, 14.7), (13.1, 12.4),
-        (13.1, 17.1), (15.6, 18.8), (15.6, 20.2), (12.0, 19.2), (8.4, 20.2), (8.4, 18.8),
-        (10.9, 17.1), (10.9, 12.4), (3.0, 14.7), (3.0, 13.0), (10.9, 8.7), (10.9, 3.3),
+        (12.0, 2.0),
+        (13.1, 3.3),
+        (13.1, 8.7),
+        (21.0, 13.0),
+        (21.0, 14.7),
+        (13.1, 12.4),
+        (13.1, 17.1),
+        (15.6, 18.8),
+        (15.6, 20.2),
+        (12.0, 19.2),
+        (8.4, 20.2),
+        (8.4, 18.8),
+        (10.9, 17.1),
+        (10.9, 12.4),
+        (3.0, 14.7),
+        (3.0, 13.0),
+        (10.9, 8.7),
+        (10.9, 3.3),
     ];
     let k = span / 18.2;
     let (s, c) = heading.sin_cos();
@@ -1345,12 +1423,19 @@ fn ownship_path(at: Point, heading: f32, span: f32) -> Path {
 
 fn draw_ownship(frame: &mut Frame, at: Point, heading: f32) {
     // Ring under the aircraft so it never gets lost in chart linework.
-    frame.fill(&Path::circle(at, 22.0), Color { a: 0.14, ..style::OWNSHIP });
+    frame.fill(
+        &Path::circle(at, 22.0),
+        Color {
+            a: 0.14,
+            ..style::OWNSHIP
+        },
+    );
     frame.stroke(
         &Path::circle(at, 22.0),
-        Stroke::default()
-            .with_width(1.5)
-            .with_color(Color { a: 0.55, ..style::OWNSHIP }),
+        Stroke::default().with_width(1.5).with_color(Color {
+            a: 0.55,
+            ..style::OWNSHIP
+        }),
     );
     let body = ownship_path(at, heading, 30.0);
     frame.stroke(
@@ -1377,12 +1462,26 @@ fn draw_offscreen(frame: &mut Frame, size: Size, at: Point) {
     let len = (dir.x * dir.x + dir.y * dir.y).sqrt().max(1.0);
     let (ux, uy) = (dir.x / len, dir.y / len);
     let margin = 26.0;
-    let tx = if ux.abs() > 1e-4 { (size.width / 2.0 - margin) / ux.abs() } else { f32::MAX };
-    let ty = if uy.abs() > 1e-4 { (size.height / 2.0 - margin) / uy.abs() } else { f32::MAX };
+    let tx = if ux.abs() > 1e-4 {
+        (size.width / 2.0 - margin) / ux.abs()
+    } else {
+        f32::MAX
+    };
+    let ty = if uy.abs() > 1e-4 {
+        (size.height / 2.0 - margin) / uy.abs()
+    } else {
+        f32::MAX
+    };
     let t = tx.min(ty);
     let tip = Point::new(center.x + ux * t, center.y + uy * t);
     let heading = ux.atan2(-uy);
-    frame.fill(&Path::circle(tip, 16.0), Color { a: 0.92, ..style::BASE });
+    frame.fill(
+        &Path::circle(tip, 16.0),
+        Color {
+            a: 0.92,
+            ..style::BASE
+        },
+    );
     let chevron = Path::new(|b| {
         let (s, c) = heading.sin_cos();
         let pt = |x: f32, y: f32| Point::new(tip.x + x * c - y * s, tip.y + x * s + y * c);

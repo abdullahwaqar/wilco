@@ -480,7 +480,10 @@ pub fn bar(_t: &Theme) -> progress_bar::Style {
 /// it never covers card borders, badges or text.
 pub fn gutter() -> scrollable::Direction {
     scrollable::Direction::Vertical(
-        scrollable::Scrollbar::new().width(6).scroller_width(6).spacing(6),
+        scrollable::Scrollbar::new()
+            .width(6)
+            .scroller_width(6)
+            .spacing(6),
     )
 }
 

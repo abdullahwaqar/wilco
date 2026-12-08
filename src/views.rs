@@ -60,7 +60,9 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
                 .on_press(Message::Page(Page::License)),
         ]
         .spacing(2),
-        text(format!("v{APP_VERSION}")).size(size::CAPTION).color(style::SUBTLE),
+        text(format!("v{APP_VERSION}"))
+            .size(size::CAPTION)
+            .color(style::SUBTLE),
     ]
     .spacing(10);
 
@@ -244,7 +246,7 @@ fn flight_strip(app: &Wilco) -> Element<'_, Message> {
         row![
             column![
                 row![
-                    icons::view::<Message>(Icon::Callsign, style::FAINT, 15.0),
+                    icons::view::<Message>(Icon::Tag, style::FAINT, 15.0),
                     eyebrow("callsign"),
                 ]
                 .spacing(6)
@@ -272,7 +274,7 @@ fn flight_strip(app: &Wilco) -> Element<'_, Message> {
             vline(),
             column![
                 row![
-                    icons::view::<Message>(Icon::Aircraft, style::FAINT, 15.0),
+                    icons::view::<Message>(Icon::Plane, style::FAINT, 15.0),
                     eyebrow("type"),
                 ]
                 .spacing(6)
@@ -302,7 +304,7 @@ fn flight_strip(app: &Wilco) -> Element<'_, Message> {
 fn flightplans(app: &Wilco) -> Element<'_, Message> {
     let id_field = column![
         row![
-            icons::view::<Message>(Icon::Pilot, style::FAINT, 15.0),
+            icons::view::<Message>(Icon::User, style::FAINT, 15.0),
             eyebrow("simbrief id"),
         ]
         .spacing(6)
@@ -333,7 +335,7 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
 
     let auto = with_tip(
         row![
-            icons::view::<Message>(Icon::Refresh, style::MUTED, 19.0),
+            icons::view::<Message>(Icon::RefreshCw, style::MUTED, 19.0),
             checkbox("Auto-update", app.auto_update)
                 .on_toggle(Message::ToggleAutoUpdate)
                 .size(16)
@@ -366,9 +368,9 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
         let selected = app.formats_on.get(spec.key).copied().unwrap_or(false);
         // Selection reads from the box shape too, not only from colour.
         let chip_icon = if selected {
-            Icon::Check
+            Icon::SquareCheck
         } else {
-            Icon::Unchecked
+            Icon::Square
         };
         let icon_colour = if selected { style::CYAN } else { style::SUBTLE };
         let chip = with_tip(
@@ -420,12 +422,19 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
         .style(style::secondary)
         .padding(style::pad(8.0, 12.0))
         .on_press(Message::Page(Page::Directories)),
-        button(btn_label(Icon::Disk, "Save settings", style::MUTED, size::BODY))
-            .style(style::secondary)
-            .padding(style::pad(8.0, 12.0))
-            .on_press(Message::Save),
+        button(btn_label(
+            Icon::Save,
+            "Save settings",
+            style::MUTED,
+            size::BODY
+        ))
+        .style(style::secondary)
+        .padding(style::pad(8.0, 12.0))
+        .on_press(Message::Save),
         Space::new(Length::Fill, Length::Fixed(0.0)),
-        text("Purge files older than").size(size::SMALL).color(style::MUTED),
+        text("Purge files older than")
+            .size(size::SMALL)
+            .color(style::MUTED),
         text_input("7", &app.cleanup_days)
             .on_input(Message::CleanupDays)
             .padding(style::pad(6.0, 8.0))
@@ -433,7 +442,7 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
             .width(Length::Fixed(56.0))
             .style(style::input),
         text("days").size(size::SMALL).color(style::MUTED),
-        button(btn_label(Icon::Trash, "Purge", style::RED, size::BODY))
+        button(btn_label(Icon::Trash2, "Purge", style::RED, size::BODY))
             .style(style::danger)
             .padding(style::pad(8.0, 12.0))
             .on_press_maybe((!app.busy).then_some(Message::RequestCleanup)),
@@ -483,7 +492,9 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
                     .color(state.colour()),
                 column![
                     text(state.label()).size(size::SMALL).color(state.colour()),
-                    text(revision_text(installed)).size(size::CAPTION).color(style::MUTED),
+                    text(revision_text(installed))
+                        .size(size::CAPTION)
+                        .color(style::MUTED),
                 ]
                 .spacing(4),
             ]
@@ -562,7 +573,7 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
         .padding(style::pad(8.0, 14.0))
         .on_press_maybe((!app.busy).then_some(Message::InstallAllAirac)),
         button(btn_label(
-            Icon::Refresh,
+            Icon::RefreshCw,
             "Re-read installed",
             style::MUTED,
             size::BODY
@@ -580,10 +591,15 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
         .padding(style::pad(8.0, 12.0))
         .on_press(Message::CheckAiracUpdates),
         Space::new(Length::Fill, Length::Fixed(0.0)),
-        button(btn_label(Icon::Disk, "Save settings", style::MUTED, size::BODY))
-            .style(style::secondary)
-            .padding(style::pad(8.0, 12.0))
-            .on_press(Message::Save),
+        button(btn_label(
+            Icon::Save,
+            "Save settings",
+            style::MUTED,
+            size::BODY
+        ))
+        .style(style::secondary)
+        .padding(style::pad(8.0, 12.0))
+        .on_press(Message::Save),
     ]
     .spacing(10)
     .align_y(Vertical::Center);
@@ -615,7 +631,10 @@ fn airac_tab(app: &Wilco) -> Element<'_, Message> {
                 Space::new(Length::Fixed(80.0), Length::Fixed(0.0)),
             ]
             .spacing(8),
-            scrollable(rows).height(Length::Fill).direction(style::gutter()).style(style::scroller),
+            scrollable(rows)
+                .height(Length::Fill)
+                .direction(style::gutter())
+                .style(style::scroller),
         ]
         .spacing(8)
         .into(),
@@ -691,13 +710,18 @@ fn airac_row<'a>(app: &'a Wilco, name: &'static str, index: usize) -> Element<'a
         .width(Length::Fixed(96.0)),
         browse,
         container(badge(cycle_label, state.colour())).width(Length::Fixed(104.0)),
-        button(btn_label(Icon::Download, "Install", style::MUTED, size::SMALL))
-            .style(style::secondary)
-            .padding(style::pad(5.0, 8.0))
-            .width(Length::Fixed(88.0))
-            .on_press_maybe(
-                (!app.busy && enabled).then(|| Message::InstallAiracTarget(name.to_string()))
-            ),
+        button(btn_label(
+            Icon::Download,
+            "Install",
+            style::MUTED,
+            size::SMALL
+        ))
+        .style(style::secondary)
+        .padding(style::pad(5.0, 8.0))
+        .width(Length::Fixed(88.0))
+        .on_press_maybe(
+            (!app.busy && enabled).then(|| Message::InstallAiracTarget(name.to_string()))
+        ),
     ]
     .spacing(8)
     .align_y(Vertical::Center);
@@ -716,7 +740,7 @@ fn airac_row<'a>(app: &'a Wilco, name: &'static str, index: usize) -> Element<'a
 fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
     let id_field = column![
         row![
-            icons::view::<Message>(Icon::Pilot, style::FAINT, 15.0),
+            icons::view::<Message>(Icon::User, style::FAINT, 15.0),
             eyebrow("simbrief id"),
         ]
         .spacing(6)
@@ -774,7 +798,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
         row![
             icon_field(Icon::Calendar, "plan date", &briefing.date, None),
             icon_field(
-                Icon::Aircraft,
+                Icon::Plane,
                 "acft",
                 &briefing.aircraft,
                 Some(format!(
@@ -782,7 +806,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
                     briefing.aircraft_name, briefing.aircraft_reg
                 )),
             ),
-            icon_field(Icon::Callsign, "callsign", &briefing.callsign, None),
+            icon_field(Icon::Tag, "callsign", &briefing.callsign, None),
             icon_field(Icon::Clock, "etd", &briefing.etd, None),
             icon_field(Icon::Clock, "eta", &briefing.eta, None),
         ]
@@ -805,7 +829,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
             column![
                 row![
                     hline(70.0),
-                    icons::view::<Message>(Icon::Aircraft, style::MAGENTA, 22.0),
+                    icons::view::<Message>(Icon::Plane, style::MAGENTA, 22.0),
                 ]
                 .spacing(4)
                 .align_y(Vertical::Center),
@@ -839,15 +863,15 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
         column![
             route_graphic,
             row![
-                icon_field(Icon::Runway, "dep rwy", &briefing.dep_rwy, None),
+                icon_field(Icon::PlaneTakeoff, "dep rwy", &briefing.dep_rwy, None),
                 icon_field(Icon::Route, "sid", &briefing.sid, None),
-                icon_field(Icon::Runway, "arr rwy", &briefing.arr_rwy, None),
+                icon_field(Icon::PlaneLanding, "arr rwy", &briefing.arr_rwy, None),
                 icon_field(Icon::Route, "star", &briefing.star, None),
             ]
             .spacing(24),
             row![
                 icon_field(
-                    Icon::Alternate,
+                    Icon::Signpost,
                     "altn",
                     &briefing.altn,
                     briefing.altn_name.clone()
@@ -859,7 +883,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
                     &briefing.cruise_mach,
                     Some(briefing.cruise_tas.clone())
                 ),
-                icon_field(Icon::Callsign, "cost index", &briefing.cost_index, None),
+                icon_field(Icon::Tag, "cost index", &briefing.cost_index, None),
             ]
             .spacing(24),
             column![
@@ -903,7 +927,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
                 icon_field(Icon::Scale, "oew", &briefing.oew, None),
                 icon_field(Icon::Scale, "payload", &briefing.payload, None),
                 icon_field(Icon::Scale, "cargo", &briefing.cargo, None),
-                icon_field(Icon::Passengers, "pax", &briefing.pax, None),
+                icon_field(Icon::Users, "pax", &briefing.pax, None),
             ]
             .spacing(24),
         ]
@@ -980,7 +1004,8 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
         head,
         scrollable(sections)
             .height(Length::Fill)
-            .direction(style::gutter()).style(style::scroller),
+            .direction(style::gutter())
+            .style(style::scroller),
     ]
     .spacing(14)
     .height(Length::Fill)
@@ -1000,7 +1025,9 @@ fn document_tab(app: &Wilco) -> Element<'_, Message> {
             eyebrow("ofp document"),
             container(
                 column![
-                    text("No briefing loaded.").size(size::BODY).color(style::MUTED),
+                    text("No briefing loaded.")
+                        .size(size::BODY)
+                        .color(style::MUTED),
                     button(text("Go load one").size(size::SMALL))
                         .style(style::secondary)
                         .padding(style::pad(6.0, 10.0))
@@ -1065,7 +1092,8 @@ fn document_tab(app: &Wilco) -> Element<'_, Message> {
             .padding(style::pad(20.0, 0.0)),
         )
         .height(Length::Fill)
-        .direction(style::gutter()).style(style::scroller),
+        .direction(style::gutter())
+        .style(style::scroller),
     ]
     .spacing(14)
     .height(Length::Fill)
@@ -1125,7 +1153,10 @@ fn document_general_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
         page_rule(),
         column![
             page_title("route"),
-            text(&b.route).size(size::BODY).font(style::MONO).color(style::INK),
+            text(&b.route)
+                .size(size::BODY)
+                .font(style::MONO)
+                .color(style::INK),
         ]
         .spacing(6),
     ]
@@ -1201,7 +1232,10 @@ fn document_weights_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
 /// decoded chips already built in `ofp::decode` / `ofp::WxCard`.
 fn document_weather_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
     column![
-        text("WEATHER").size(size::VALUE).font(style::MONO).color(style::INK),
+        text("WEATHER")
+            .size(size::VALUE)
+            .font(style::MONO)
+            .color(style::INK),
         page_rule(),
         document_weather_group("dep", &b.dep, &[("metar", b.metar_dep.as_str())]),
         page_rule(),
@@ -1223,8 +1257,13 @@ fn document_weather_group<'a>(
     groups: &[(&'static str, &'a str)],
 ) -> Element<'a, Message> {
     let mut body = column![row![
-        text(role.to_uppercase()).size(size::CAPTION).color(style::INK_MUTED),
-        text(icao).size(size::VALUE).font(style::MONO).color(style::INK),
+        text(role.to_uppercase())
+            .size(size::CAPTION)
+            .color(style::INK_MUTED),
+        text(icao)
+            .size(size::VALUE)
+            .font(style::MONO)
+            .color(style::INK),
     ]
     .spacing(10)
     .align_y(Vertical::Center)]
@@ -1237,8 +1276,13 @@ fn document_weather_group<'a>(
 
         body = body.push(
             column![
-                text(kind.to_uppercase()).size(size::CAPTION).color(style::INK_FAINT),
-                text(raw).size(size::SMALL).font(style::MONO).color(style::INK),
+                text(kind.to_uppercase())
+                    .size(size::CAPTION)
+                    .color(style::INK_FAINT),
+                text(raw)
+                    .size(size::SMALL)
+                    .font(style::MONO)
+                    .color(style::INK),
             ]
             .spacing(3),
         );
@@ -1346,7 +1390,10 @@ fn document_profile_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
 fn document_nav_log_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
     if b.navlog.is_empty() {
         return column![
-            text("NAV LOG").size(size::VALUE).font(style::MONO).color(style::INK),
+            text("NAV LOG")
+                .size(size::VALUE)
+                .font(style::MONO)
+                .color(style::INK),
             page_rule(),
             text(
                 "No navlog data in this OFP. Enable Detailed Navlog in SimBrief \
@@ -1382,10 +1429,16 @@ fn document_nav_log_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
     }
 
     column![
-        text("NAV LOG").size(size::VALUE).font(style::MONO).color(style::INK),
+        text("NAV LOG")
+            .size(size::VALUE)
+            .font(style::MONO)
+            .color(style::INK),
         page_rule(),
         header,
-        scrollable(rows).height(Length::Fill).direction(style::gutter()).style(style::scroller),
+        scrollable(rows)
+            .height(Length::Fill)
+            .direction(style::gutter())
+            .style(style::scroller),
     ]
     .spacing(10)
     .height(Length::Fill)
@@ -1470,7 +1523,10 @@ fn document_runway_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
             .font(style::MONO)
             .color(style::INK),
         page_rule(),
-        scrollable(body).height(Length::Fill).direction(style::gutter()).style(style::scroller),
+        scrollable(body)
+            .height(Length::Fill)
+            .direction(style::gutter())
+            .style(style::scroller),
     ]
     .spacing(10)
     .height(Length::Fill)
@@ -1575,7 +1631,10 @@ fn document_runway_row(runway: &crate::ofp::TlrRunway, index: usize) -> Element<
             .font(style::MONO)
             .color(style::INK)
             .width(Length::Fixed(84.0)),
-        text(ils).size(size::SMALL).font(style::MONO).color(style::INK),
+        text(ils)
+            .size(size::SMALL)
+            .font(style::MONO)
+            .color(style::INK),
     ]
     .spacing(8)
     .align_y(Vertical::Center);
@@ -1592,17 +1651,27 @@ fn document_runway_row(runway: &crate::ofp::TlrRunway, index: usize) -> Element<
 }
 
 fn document_chip(label: String) -> Element<'static, Message> {
-    container(text(label).size(size::CAPTION).font(style::MONO).color(style::INK))
-        .style(style::page_chip)
-        .padding(style::pad(3.0, 7.0))
-        .into()
+    container(
+        text(label)
+            .size(size::CAPTION)
+            .font(style::MONO)
+            .color(style::INK),
+    )
+    .style(style::page_chip)
+    .padding(style::pad(3.0, 7.0))
+    .into()
 }
 
 fn document_accent_chip(label: String, colour: Color) -> Element<'static, Message> {
-    container(text(label).size(size::CAPTION).font(style::MONO).color(colour))
-        .style(style::page_accent_chip(colour))
-        .padding(style::pad(3.0, 7.0))
-        .into()
+    container(
+        text(label)
+            .size(size::CAPTION)
+            .font(style::MONO)
+            .color(colour),
+    )
+    .style(style::page_accent_chip(colour))
+    .padding(style::pad(3.0, 7.0))
+    .into()
 }
 
 fn page_title(label: &str) -> Element<'static, Message> {
@@ -1623,7 +1692,10 @@ fn page_rule() -> Element<'static, Message> {
 fn page_field<'a>(label: &str, value: &'a str) -> Element<'a, Message> {
     column![
         page_title(label),
-        text(value).size(size::BODY).font(style::MONO).color(style::INK),
+        text(value)
+            .size(size::BODY)
+            .font(style::MONO)
+            .color(style::INK),
     ]
     .spacing(3)
     .into()
@@ -1637,7 +1709,10 @@ fn page_field<'a>(label: &str, value: &'a str) -> Element<'a, Message> {
 fn page_field_owned(label: &str, value: String) -> Element<'static, Message> {
     column![
         page_title(label),
-        text(value).size(size::BODY).font(style::MONO).color(style::INK),
+        text(value)
+            .size(size::BODY)
+            .font(style::MONO)
+            .color(style::INK),
     ]
     .spacing(3)
     .into()
@@ -1660,7 +1735,10 @@ fn icon_field<'a>(
 
     let mut stack = column![
         head,
-        text(value).size(size::LABEL).font(style::MONO).color(style::TEXT)
+        text(value)
+            .size(size::LABEL)
+            .font(style::MONO)
+            .color(style::TEXT)
     ]
     .spacing(4);
     if let Some(caption) = caption {
@@ -1690,7 +1768,10 @@ fn icon_field_owned(
 
     let mut stack = column![
         head,
-        text(value).size(size::LABEL).font(style::MONO).color(style::TEXT)
+        text(value)
+            .size(size::LABEL)
+            .font(style::MONO)
+            .color(style::TEXT)
     ]
     .spacing(4);
     if let Some(caption) = caption {
@@ -1707,8 +1788,13 @@ fn weather_card<'a>(
     groups: &[(&'static str, &'a str)],
 ) -> Element<'a, Message> {
     let mut body = column![row![
-        text(role.to_uppercase()).size(size::CAPTION).color(style::SUBTLE),
-        text(icao).size(size::LABEL).font(style::MONO).color(style::CYAN),
+        text(role.to_uppercase())
+            .size(size::CAPTION)
+            .color(style::SUBTLE),
+        text(icao)
+            .size(size::LABEL)
+            .font(style::MONO)
+            .color(style::CYAN),
     ]
     .spacing(8)
     .align_y(Vertical::Center)]
@@ -1722,8 +1808,13 @@ fn weather_card<'a>(
         let decoded = crate::ofp::decode(raw);
 
         let mut group_box = column![row![
-            text(kind.to_uppercase()).size(size::CAPTION).color(style::MAGENTA),
-            text(raw).size(size::CAPTION).font(style::MONO).color(style::MUTED),
+            text(kind.to_uppercase())
+                .size(size::CAPTION)
+                .color(style::MAGENTA),
+            text(raw)
+                .size(size::CAPTION)
+                .font(style::MONO)
+                .color(style::MUTED),
         ]
         .spacing(8)]
         .spacing(8);
@@ -1740,7 +1831,7 @@ fn weather_card<'a>(
             if card.cavok {
                 pieces.push(icon_chip(Icon::Sun, "CAVOK".to_string()));
             } else if let Some(vis) = &card.visibility {
-                pieces.push(icon_chip(Icon::Visibility, vis.clone()));
+                pieces.push(icon_chip(Icon::Eye, vis.clone()));
             }
             if !card.sky.is_empty() {
                 let sky = card
@@ -1782,7 +1873,11 @@ fn weather_card<'a>(
     }
 
     if !any_decoded {
-        body = body.push(text("Not enough to decode.").size(size::CAPTION).color(style::SUBTLE));
+        body = body.push(
+            text("Not enough to decode.")
+                .size(size::CAPTION)
+                .color(style::SUBTLE),
+        );
     }
 
     container(body)
@@ -1903,7 +1998,9 @@ fn tlr_phase_panel<'a>(
     let Some(phase) = phase else {
         return column![
             eyebrow(label),
-            text("No data for this phase.").size(size::SMALL).color(style::MUTED),
+            text("No data for this phase.")
+                .size(size::SMALL)
+                .color(style::MUTED),
         ]
         .spacing(6)
         .into();
@@ -1912,7 +2009,11 @@ fn tlr_phase_panel<'a>(
     let planned_runway = phase.planned_runway();
     let summary = row![
         icon_field(
-            Icon::Runway,
+            if label == "takeoff" {
+                Icon::PlaneTakeoff
+            } else {
+                Icon::PlaneLanding
+            },
             "planned rwy",
             &phase.conditions.planned_runway,
             None
@@ -1936,7 +2037,10 @@ fn tlr_phase_panel<'a>(
     .spacing(24);
 
     let table: Element<'a, Message> = if phase.runways.is_empty() {
-        text("No runway data.").size(size::SMALL).color(style::MUTED).into()
+        text("No runway data.")
+            .size(size::SMALL)
+            .color(style::MUTED)
+            .into()
     } else {
         let mut rows = column![runway_table_header()].spacing(4);
         for (index, runway) in phase.runways.iter().enumerate() {
@@ -1999,7 +2103,10 @@ fn runway_row(runway: &crate::ofp::TlrRunway, index: usize) -> Element<'static, 
             .font(style::MONO)
             .color(style::TEXT)
             .width(Length::Fixed(90.0)),
-        text(ils).size(size::SMALL).font(style::MONO).color(style::CYAN),
+        text(ils)
+            .size(size::SMALL)
+            .font(style::MONO)
+            .color(style::CYAN),
     ]
     .spacing(8)
     .align_y(Vertical::Center);
@@ -2019,7 +2126,10 @@ fn icon_chip(icon: Icon, value: String) -> Element<'static, Message> {
     container(
         row![
             icons::view::<Message>(icon, style::MUTED, 17.0),
-            text(value).size(size::SMALL).font(style::MONO).color(style::TEXT),
+            text(value)
+                .size(size::SMALL)
+                .font(style::MONO)
+                .color(style::TEXT),
         ]
         .spacing(6)
         .align_y(Vertical::Center),
@@ -2051,10 +2161,15 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
             .on_press(Message::Page(Page::Main)),
         text("Target directories").size(size::HEADING),
         Space::new(Length::Fill, Length::Fixed(0.0)),
-        button(btn_label(Icon::Disk, "Save settings", style::MUTED, size::BODY))
-            .style(style::secondary)
-            .padding(style::pad(8.0, 12.0))
-            .on_press(Message::Save),
+        button(btn_label(
+            Icon::Save,
+            "Save settings",
+            style::MUTED,
+            size::BODY
+        ))
+        .style(style::secondary)
+        .padding(style::pad(8.0, 12.0))
+        .on_press(Message::Save),
     ]
     .spacing(12)
     .align_y(Vertical::Center);
@@ -2138,7 +2253,10 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
         panel(
             "per format",
             column![
-                scrollable(rows).height(Length::Fill).direction(style::gutter()).style(style::scroller),
+                scrollable(rows)
+                    .height(Length::Fill)
+                    .direction(style::gutter())
+                    .style(style::scroller),
                 text(
                     "Standard resolves to X-Plane's own folders under the root above. \
                      TDS has no standard folder, so set that one by hand."
@@ -2177,9 +2295,9 @@ fn settings_page(app: &Wilco) -> Element<'_, Message> {
             }
         };
         let (mark, mark_colour) = if selected {
-            (Icon::Check, style::CYAN)
+            (Icon::SquareCheck, style::CYAN)
         } else {
-            (Icon::Unchecked, style::SUBTLE)
+            (Icon::Square, style::SUBTLE)
         };
         options = options.push(
             button(
@@ -2202,7 +2320,9 @@ fn settings_page(app: &Wilco) -> Element<'_, Message> {
     }
 
     let status = if app.graphics == app.graphics_running {
-        text("Saved. In use now.").size(size::CAPTION).color(style::SUBTLE)
+        text("Saved. In use now.")
+            .size(size::CAPTION)
+            .color(style::SUBTLE)
     } else {
         text(format!(
             "Saved. wilco is still running on {} until you restart it.",
@@ -2270,10 +2390,14 @@ fn license_page() -> Element<'static, Message> {
 
     column![
         page_head("License · GPL v3 or later"),
-        container(scrollable(text(body).size(size::BODY)).direction(style::gutter()).style(style::scroller))
-            .style(style::panel)
-            .padding(16)
-            .height(Length::Fill),
+        container(
+            scrollable(text(body).size(size::BODY))
+                .direction(style::gutter())
+                .style(style::scroller)
+        )
+        .style(style::panel)
+        .padding(16)
+        .height(Length::Fill),
     ]
     .spacing(14)
     .height(Length::Fill)
@@ -2319,10 +2443,15 @@ fn eyebrow(label: &str) -> Element<'static, Message> {
 }
 
 fn badge(label: String, colour: Color) -> Element<'static, Message> {
-    container(text(label).size(size::CAPTION).font(style::MONO).color(colour))
-        .style(style::badge(colour))
-        .padding(style::pad(3.0, 7.0))
-        .into()
+    container(
+        text(label)
+            .size(size::CAPTION)
+            .font(style::MONO)
+            .color(colour),
+    )
+    .style(style::badge(colour))
+    .padding(style::pad(3.0, 7.0))
+    .into()
 }
 
 fn lamp(colour: Color) -> Element<'static, Message> {
@@ -2391,7 +2520,8 @@ fn console<'a>(lines: &'a [LogLine], id: &'static str, title: &str) -> Element<'
                 .id(scrollable::Id::new(id))
                 .height(Length::Fill)
                 .width(Length::Fill)
-                .direction(style::gutter()).style(style::scroller)
+                .direction(style::gutter())
+                .style(style::scroller)
         )
         .style(style::console)
         .padding(10)
