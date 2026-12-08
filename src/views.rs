@@ -170,7 +170,13 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
             Tab::Ofp => ofp_tab(app),
             Tab::Document => document_tab(app),
             Tab::Charts => {
-                crate::chart_view::tab(&app.charts, app.chart_airports()).map(Message::Charts)
+                let on_map = app
+                    .charts
+                    .open
+                    .as_ref()
+                    .is_some_and(|open| app.live_map.has_chart(&open.chart.id));
+                crate::chart_view::tab(&app.charts, app.chart_airports(), on_map)
+                    .map(Message::Charts)
             }
             Tab::Map => crate::map_view::tab(&app.live_map, &app.charts),
             Tab::Utility(Utility::Codes) => {

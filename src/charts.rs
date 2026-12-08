@@ -114,6 +114,10 @@ pub enum Msg {
     Undo,
     Redo,
 
+    /// Put the open chart on the live map, or take it off. Handled by the
+    /// app, which owns both tabs.
+    OverlayOnMap,
+
     Live(bool),
     XpHost(String),
     XpPort(String),
@@ -325,6 +329,21 @@ impl State {
         } else {
             host.to_string()
         }
+    }
+
+    /// The open chart, ready to lay on the live map, if it is georeferenced.
+    pub fn overlay_source(&self) -> Option<crate::chart_overlay::Source> {
+        let open = self.open.as_ref()?;
+        let georef = open.chart.georef?;
+        let (width, height) = (open.chart.width, open.chart.height);
+        Some(crate::chart_overlay::Source {
+            id: open.chart.id.clone(),
+            name: open.chart.name.clone(),
+            corners: crate::chart_overlay::Corners::of(georef, width, height),
+            width,
+            height,
+            handle: open.handle.clone(),
+        })
     }
 
     /// Chart pixel position of the aircraft, when the open chart can place it.
@@ -647,6 +666,7 @@ impl State {
                 self.trail.clear();
                 Task::none()
             }
+            Msg::OverlayOnMap => Task::none(),
         }
     }
 

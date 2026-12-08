@@ -7,7 +7,7 @@ use std::cell::Cell;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{
-    button, checkbox, column, container, row, scrollable, text, text_input, Column, Space,
+    button, checkbox, column, container, row, scrollable, text, text_input, tooltip, Column, Space,
 };
 use iced::{
     keyboard, mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vector,
@@ -22,8 +22,13 @@ use crate::style::{self, size};
 const SIDEBAR_WIDTH: f32 = 312.0;
 
 /// `airports` are quick picks like ("DEP", "KLGA") from the loaded plan.
-pub fn tab<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> Element<'a, Msg> {
-    row![sidebar(state, airports), stage(state)]
+/// `on_map` says whether the open chart is laid on the live map.
+pub fn tab<'a>(
+    state: &'a State,
+    airports: Vec<(&'static str, String)>,
+    on_map: bool,
+) -> Element<'a, Msg> {
+    row![sidebar(state, airports), stage(state, on_map)]
         .spacing(12)
         .height(Length::Fill)
         .into()
@@ -479,7 +484,7 @@ fn xplane_section(state: &State) -> Element<'_, Msg> {
 // ---------------------------------------------------------------------------
 // Stage
 
-fn stage(state: &State) -> Element<'_, Msg> {
+fn stage(state: &State, on_map: bool) -> Element<'_, Msg> {
     let Some(open) = &state.open else {
         let message = if state.loading.is_some() {
             "Loading chart…"
@@ -527,6 +532,25 @@ fn stage(state: &State) -> Element<'_, Msg> {
                 .height(Length::Shrink)
                 .into()
         },
+        tooltip(
+            tool_toggle(
+                Icon::Layers,
+                "On map",
+                on_map,
+                georef.then_some(Msg::OverlayOnMap),
+            ),
+            container(
+                text(if georef {
+                    "Lay this chart on the Map tab, under your aircraft and route"
+                } else {
+                    "Only charts with a GEO badge can go on the map"
+                })
+                .size(size::SMALL),
+            )
+            .style(style::tooltip_box)
+            .padding(style::pad(6.0, 8.0)),
+            tooltip::Position::Bottom,
+        ),
         tool_toggle(
             Icon::Pen,
             "Draw",

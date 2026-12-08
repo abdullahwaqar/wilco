@@ -1621,6 +1621,18 @@ impl Wilco {
                 Task::none()
             }
 
+            Message::Charts(crate::charts::Msg::OverlayOnMap) => {
+                let Some(source) = self.charts.overlay_source() else {
+                    return Task::none();
+                };
+                let adding = !self.live_map.has_chart(&source.id);
+                let name = source.name.clone();
+                let mut tasks = vec![self.live_map.toggle_chart(source).map(Message::Map)];
+                if adding {
+                    tasks.push(self.log(LogKind::Info, format!("Map: {name} overlaid.")));
+                }
+                Task::batch(tasks)
+            }
             Message::Charts(msg) => {
                 use crate::charts::Msg;
                 // Settings worth keeping are saved the moment they take
