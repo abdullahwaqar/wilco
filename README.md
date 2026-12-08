@@ -146,6 +146,7 @@ A moving map of your flight: your X-Plane aircraft on a world map, the track you
 - Load an OFP and the route appears with its fixes labelled. **Route** fits the whole route on screen; **Aircraft** zooms in on you.
 - **Navaids** shows VOR, DME and NDB stations within about 40 NM of your route and 80 NM of your aircraft. Hover one for its frequency and name. The first time, wilco downloads the list (about 1.5 MB) and refreshes it every 30 days.
 - **Style** switches the map between Dark, Light, Voyager, Topographic and Standard OpenStreetMap.
+- **Chart overlays**: open a georeferenced chart in Charts (an airport, taxi or approach chart) and press **On map**. The chart is laid over the map in place, with its paper made see-through and its ink lightened on dark styles. Up to four charts can be shown at once. Click a chart's name on the Map tab to zoom to it, × to remove it, and use the slider to set how see-through they are.
 
 Drag with the left or middle mouse button to pan. Scroll or use the touchpad to zoom. Map tiles are saved on your computer as you browse.
 
