@@ -7,8 +7,8 @@ use iced::{Background, Border, Color, Element, Length, Theme};
 
 use crate::airac::AIRAC_TARGETS;
 use crate::app::{
-    LogLine, Message, NoticeKind, Page, Prompt, Tab, TargetScan, Wilco, AIRAC_LOG_ID, APP_VERSION,
-    DOCUMENT_PAGES, LOG_ID,
+    LogLine, Message, NoticeKind, Page, Prompt, Tab, TargetScan, Utility, Wilco, AIRAC_LOG_ID,
+    APP_VERSION, DOCUMENT_PAGES, LOG_ID,
 };
 use crate::formats::FORMATS;
 use crate::icons::{self, Icon};
@@ -29,6 +29,7 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
         nav_entry("OFP Document", app.tab == Tab::Document, Tab::Document),
         nav_entry("Charts", app.tab == Tab::Charts, Tab::Charts),
         nav_entry("AIRAC", app.tab == Tab::Airac, Tab::Airac),
+        utilities_group(app),
     ]
     .spacing(4);
 
@@ -108,6 +109,43 @@ fn nav_entry(label: &'static str, selected: bool, tab: Tab) -> Element<'static, 
     .into()
 }
 
+/// "Utilities" folds open to show its pages, indented under it.
+fn utilities_group(app: &Wilco) -> Element<'_, Message> {
+    let inside = matches!(app.tab, Tab::Utility(_));
+    let open = app.utilities_open || inside;
+    let chevron = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    let colour = if inside { style::TEXT } else { style::MUTED };
+
+    let header = button(
+        row![
+            icons::view::<Message>(chevron, colour, 14.0),
+            text("Utilities").size(size::LABEL),
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center),
+    )
+    .style(style::nav(false))
+    .width(Length::Fill)
+    .padding(style::pad(8.0, 8.0))
+    .on_press(Message::ToggleUtilities);
+
+    let mut group = Column::new().spacing(4).push(header);
+    if open {
+        for utility in Utility::ALL {
+            let tab = Tab::Utility(utility);
+            group = group.push(
+                container(nav_entry(utility.label(), app.tab == tab, tab))
+                    .padding(iced::Padding::ZERO.left(14)),
+            );
+        }
+    }
+    group.into()
+}
+
 fn workspace(app: &Wilco) -> Element<'_, Message> {
     let body: Element<'_, Message> = match app.page {
         Page::Main => match app.tab {
@@ -117,6 +155,9 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
             Tab::Document => document_tab(app),
             Tab::Charts => {
                 crate::chart_view::tab(&app.charts, app.chart_airports()).map(Message::Charts)
+            }
+            Tab::Utility(Utility::Codes) => {
+                crate::lookup_view::tab(&app.lookup).map(Message::Lookup)
             }
         },
         Page::Directories => directories_page(app),

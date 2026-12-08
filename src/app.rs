@@ -33,6 +33,23 @@ pub enum Tab {
     Ofp,
     Document,
     Charts,
+    Utility(Utility),
+}
+
+/// Pages nested under "Utilities" in the rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Utility {
+    Codes,
+}
+
+impl Utility {
+    pub const ALL: [Utility; 1] = [Utility::Codes];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Utility::Codes => "Code lookup",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,6 +303,9 @@ pub enum Message {
     DocumentPage(usize),
 
     Charts(crate::charts::Msg),
+
+    ToggleUtilities,
+    Lookup(crate::lookup::Msg),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,6 +360,10 @@ pub struct Wilco {
     pub document_page: usize,
 
     pub charts: crate::charts::State,
+
+    /// Whether the Utilities group in the rail is expanded.
+    pub utilities_open: bool,
+    pub lookup: crate::lookup::State,
 
     /// Saved renderer choice, applied on the next launch.
     pub graphics: Graphics,
@@ -445,6 +469,9 @@ impl Wilco {
 
             graphics: config.graphics,
             graphics_running: config.graphics,
+
+            utilities_open: false,
+            lookup: crate::lookup::State::new(),
 
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
@@ -776,7 +803,47 @@ impl Wilco {
             Message::Tab(tab) => {
                 self.tab = tab;
                 self.page = Page::Main;
+                match tab {
+                    Tab::Utility(Utility::Codes) => {
+                        self.utilities_open = true;
+                        self.lookup
+                            .update(crate::lookup::Msg::Shown)
+                            .map(Message::Lookup)
+                    }
+                    _ => Task::none(),
+                }
+            }
+            Message::ToggleUtilities => {
+                self.utilities_open = !self.utilities_open;
                 Task::none()
+            }
+            Message::Lookup(crate::lookup::Msg::Charts(icao)) => {
+                self.tab = Tab::Charts;
+                self.page = Page::Main;
+                self.charts
+                    .update(crate::charts::Msg::QuickAirport(icao))
+                    .map(Message::Charts)
+            }
+            Message::Lookup(msg) => {
+                let note = match &msg {
+                    crate::lookup::Msg::Downloaded(Ok(db)) => Some((
+                        LogKind::Good,
+                        format!(
+                            "Code lookup: {} airports and {} airlines downloaded.",
+                            db.airports.len(),
+                            db.airlines.len()
+                        ),
+                    )),
+                    crate::lookup::Msg::Downloaded(Err(e)) => {
+                        Some((LogKind::Bad, format!("Code lookup: {e}")))
+                    }
+                    _ => None,
+                };
+                let mut tasks = vec![self.lookup.update(msg).map(Message::Lookup)];
+                if let Some((kind, line)) = note {
+                    tasks.push(self.log(kind, line));
+                }
+                Task::batch(tasks)
             }
             Message::Page(page) => {
                 self.page = page;
