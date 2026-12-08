@@ -8,6 +8,7 @@ use iced::{Color, Element, Length};
 
 use crate::icons::{self, Icon};
 use crate::lookup::{Airline, Airport, AirportKind, Load, Mode, Msg, State, LIST_ID, MAX_RESULTS};
+use crate::planner::Field;
 use crate::style::{self, size};
 
 pub fn tab(state: &State) -> Element<'_, Msg> {
@@ -43,7 +44,7 @@ pub fn tab(state: &State) -> Element<'_, Msg> {
             centred(text("Loading codes…").size(size::BODY).color(style::MUTED))
         }
         Load::Downloading => centred(
-            text("Downloading airport and airline codes (about 13 MB)…")
+            text("Downloading airport, runway and airline codes (about 17 MB)…")
                 .size(size::BODY)
                 .color(style::CYAN),
         ),
@@ -88,7 +89,7 @@ fn missing() -> Element<'static, Msg> {
             .color(style::TEXT),
         text(
             "Download free airport and airline code lists to search offline. \
-             This is about 13 MB and is saved on this computer."
+             This is about 17 MB and is saved on this computer."
         )
         .size(size::BODY)
         .color(style::MUTED),
@@ -258,7 +259,6 @@ fn code_cell(code: &str, width: f32, colour: Color) -> Element<'static, Msg> {
     };
     text(label)
         .size(size::BODY)
-        .font(style::NUMERIC)
         .color(colour)
         .width(Length::Fixed(width))
         .into()
@@ -334,7 +334,6 @@ fn card_title<'a>(code: &str, name: &'a str, caption: String) -> Element<'a, Msg
             code.to_string()
         })
         .size(size::DISPLAY)
-        .font(style::NUMERIC)
         .color(style::CYAN),
         text(name).size(size::VALUE).color(style::TEXT),
         text(caption).size(size::SMALL).color(style::SUBTLE),
@@ -348,8 +347,8 @@ fn card_title<'a>(code: &str, name: &'a str, caption: String) -> Element<'a, Msg
 fn field(label: &str, value: &str, copyable: bool, copied: Option<&str>) -> Element<'static, Msg> {
     let empty = value.trim().is_empty();
     let mut line = row![
-        text(label.to_uppercase())
-            .size(size::CAPTION)
+        text(label.to_string())
+            .size(size::SMALL)
             .color(style::SUBTLE)
             .width(Length::Fixed(96.0)),
         text(if empty {
@@ -358,7 +357,6 @@ fn field(label: &str, value: &str, copyable: bool, copied: Option<&str>) -> Elem
             value.to_string()
         })
         .size(size::LABEL)
-        .font(if copyable { style::NUMERIC } else { style::UI })
         .color(if empty { style::FAINT } else { style::TEXT })
         .width(Length::Fill),
     ]
@@ -403,6 +401,7 @@ fn airline_card<'a>(a: &'a Airline, copied: Option<&str>) -> Element<'a, Msg> {
     };
     column![
         card_title(&a.icao, &a.name, a.country.clone()),
+        plan_actions(&a.icao, &[(Field::Airline, "Set as airline")]),
         Space::with_height(4),
         field("ICAO", &a.icao, true, copied),
         field("IATA", &a.iata, true, copied),
@@ -464,9 +463,18 @@ fn airport_card<'a>(a: &'a Airport, copied: Option<&str>) -> Element<'a, Msg> {
         ));
     }
 
+    let plan_code = a.chart_code().unwrap_or(a.primary());
     column![
         card_title(a.primary(), &a.name, caption),
         actions,
+        plan_actions(
+            plan_code,
+            &[
+                (Field::Origin, "Set as departure"),
+                (Field::Destination, "Set as arrival"),
+                (Field::Alternate, "Set as alternate"),
+            ],
+        ),
         Space::with_height(4),
         field("ICAO", &a.icao, true, copied),
         field("IATA", &a.iata, true, copied),
@@ -485,6 +493,30 @@ fn airport_card<'a>(a: &'a Airport, copied: Option<&str>) -> Element<'a, Msg> {
     ]
     .spacing(8)
     .into()
+}
+
+/// "Send to New flight" buttons. Hidden for codes the form can't take.
+fn plan_actions(code: &str, targets: &[(Field, &str)]) -> Element<'static, Msg> {
+    let usable = match targets.first() {
+        Some((Field::Airline, _)) => {
+            code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic())
+        }
+        _ => crate::planner::valid_icao(code),
+    };
+    if !usable {
+        return Space::with_height(0).into();
+    }
+    let mut actions = Column::new().spacing(6);
+    for (field, label) in targets {
+        actions = actions.push(
+            button(text(label.to_string()).size(size::BODY))
+                .width(Length::Fill)
+                .style(style::secondary)
+                .padding(style::pad(4.0, 9.0))
+                .on_press(Msg::Plan(*field, code.to_string())),
+        );
+    }
+    actions.into()
 }
 
 fn footer(state: &State) -> Element<'_, Msg> {
@@ -562,7 +594,6 @@ fn footer(state: &State) -> Element<'_, Msg> {
         .align_y(Vertical::Center),
         text(format!("Saved in {}", crate::lookup::cache_dir().display()))
             .size(size::CAPTION)
-            .font(style::NUMERIC)
             .color(style::FAINT),
     ]
     .spacing(2)

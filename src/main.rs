@@ -14,6 +14,8 @@ mod lookup;
 mod lookup_view;
 mod ofp;
 mod paths;
+mod planner;
+mod planner_view;
 mod simbrief;
 mod style;
 mod views;

@@ -28,6 +28,7 @@ pub const DOCUMENT_PAGES: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    Plan,
     Flightplans,
     Airac,
     Ofp,
@@ -306,6 +307,13 @@ pub enum Message {
 
     ToggleUtilities,
     Lookup(crate::lookup::Msg),
+
+    Planner(crate::planner::Msg),
+    /// Time to ask SimBrief whether the plan opened from New flight exists.
+    WatchTick,
+    WatchBaseline(Result<Option<String>, String>),
+    WatchPolled(Result<Option<String>, String>),
+    Prefile(crate::planner::Network),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -364,6 +372,8 @@ pub struct Wilco {
     /// Whether the Utilities group in the rail is expanded.
     pub utilities_open: bool,
     pub lookup: crate::lookup::State,
+
+    pub planner: crate::planner::State,
 
     /// Saved renderer choice, applied on the next launch.
     pub graphics: Graphics,
@@ -472,6 +482,7 @@ impl Wilco {
 
             utilities_open: false,
             lookup: crate::lookup::State::new(),
+            planner: crate::planner::State::new(),
 
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
@@ -482,6 +493,8 @@ impl Wilco {
         };
 
         app.flight = app.card_from_stored();
+        #[allow(unused_mut)]
+        let mut tasks_pending: Vec<Task<Message>> = Vec::new();
 
         // Debug builds only: open on the Charts tab (with a local demo chart
         // when WILCO_DEMO_CHART is set) for UI work without an account.
@@ -489,8 +502,34 @@ impl Wilco {
         if app.charts.demo() || std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "charts") {
             app.tab = Tab::Charts;
         }
+        #[cfg(debug_assertions)]
+        if std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "plan") {
+            app.tab = Tab::Plan;
+            app.planner.prefill(app.plan_prefill());
+            if let Ok(route) = std::env::var("WILCO_DEMO_ROUTE") {
+                let mut parts = route.split(',').map(str::to_string);
+                if let (Some(dep), Some(arr)) = (parts.next(), parts.next()) {
+                    tasks_pending.push(
+                        app.planner
+                            .set(crate::planner::Field::Origin, dep)
+                            .map(Message::Planner),
+                    );
+                    tasks_pending.push(
+                        app.planner
+                            .set(crate::planner::Field::Destination, arr)
+                            .map(Message::Planner),
+                    );
+                }
+            }
+            tasks_pending.push(
+                app.lookup
+                    .update(crate::lookup::Msg::Shown)
+                    .map(Message::Lookup),
+            );
+        }
 
         let mut tasks = vec![];
+        tasks.append(&mut tasks_pending);
         tasks.push(app.log(LogKind::Info, format!("wilco {APP_VERSION} ready.")));
         match loaded.imported_from {
             Some(path) => tasks.push(app.log(
@@ -542,7 +581,12 @@ impl Wilco {
         } else {
             Subscription::none()
         };
-        Subscription::batch([poll, position])
+        let watch = if self.planner.watching() {
+            iced::time::every(crate::planner::WATCH_INTERVAL).map(|_| Message::WatchTick)
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([poll, position, watch])
     }
 
     /// Quick picks for the Charts tab: the loaded briefing's airports, or
@@ -804,6 +848,13 @@ impl Wilco {
                 self.tab = tab;
                 self.page = Page::Main;
                 match tab {
+                    Tab::Plan => {
+                        self.planner.prefill(self.plan_prefill());
+                        // Airport names and runways come from the code cache.
+                        self.lookup
+                            .update(crate::lookup::Msg::Shown)
+                            .map(Message::Lookup)
+                    }
                     Tab::Utility(Utility::Codes) => {
                         self.utilities_open = true;
                         self.lookup
@@ -823,6 +874,17 @@ impl Wilco {
                 self.charts
                     .update(crate::charts::Msg::QuickAirport(icao))
                     .map(Message::Charts)
+            }
+            Message::Lookup(crate::lookup::Msg::Plan(field, code)) => {
+                self.planner.prefill(self.plan_prefill());
+                self.notify_user(
+                    NoticeKind::Good,
+                    format!(
+                        "New flight draft updated · {} set to {code}.",
+                        field.label()
+                    ),
+                );
+                self.planner.set(field, code).map(Message::Planner)
             }
             Message::Lookup(msg) => {
                 let note = match &msg {
@@ -848,6 +910,119 @@ impl Wilco {
             Message::Page(page) => {
                 self.page = page;
                 Task::none()
+            }
+
+            Message::Planner(crate::planner::Msg::Open) => self.open_dispatch(),
+            Message::Planner(crate::planner::Msg::FindCodes) => {
+                self.update(Message::Tab(Tab::Utility(Utility::Codes)))
+            }
+            Message::Planner(crate::planner::Msg::Prefile(network)) => {
+                self.update(Message::Prefile(network))
+            }
+            Message::Planner(crate::planner::Msg::DownloadCodes) => self
+                .lookup
+                .update(crate::lookup::Msg::Download)
+                .map(Message::Lookup),
+            Message::Planner(msg) => self.planner.update(msg).map(Message::Planner),
+            Message::Prefile(network) => {
+                use crate::planner::Network;
+                let link = self.briefing.as_ref().and_then(|b| match network {
+                    Network::Vatsim => b.vatsim_prefile.clone(),
+                    Network::Ivao => b.ivao_prefile.clone(),
+                });
+                let Some(link) = link else {
+                    self.notify_user(
+                        NoticeKind::Warn,
+                        format!(
+                            "The loaded OFP has no {} prefile link. Load the briefing first.",
+                            network.label()
+                        ),
+                    );
+                    return Task::none();
+                };
+                match open::that_detached(&link) {
+                    Ok(()) => self.log(
+                        LogKind::Info,
+                        format!(
+                            "Opened the {} prefile form in the browser.",
+                            network.label()
+                        ),
+                    ),
+                    Err(e) => {
+                        self.notify_user(
+                            NoticeKind::Bad,
+                            format!("Could not open the browser: {e}"),
+                        );
+                        self.log(
+                            LogKind::Bad,
+                            format!("Prefile: could not open browser: {e}"),
+                        )
+                    }
+                }
+            }
+            Message::WatchBaseline(outcome) => {
+                if let crate::planner::Watch::Waiting { baseline, .. } = &mut self.planner.watch {
+                    // Only fill a missing baseline; never move it forward,
+                    // or a plan generated meanwhile would be missed.
+                    if let (None, Ok(Some(tc))) = (baseline.as_ref(), outcome) {
+                        *baseline = Some(tc);
+                    }
+                }
+                Task::none()
+            }
+            Message::WatchTick => {
+                let username = self.username.trim().to_string();
+                let crate::planner::Watch::Waiting {
+                    started, checking, ..
+                } = &mut self.planner.watch
+                else {
+                    return Task::none();
+                };
+                if started.elapsed() > crate::planner::WATCH_LIMIT {
+                    self.planner.watch = crate::planner::Watch::TimedOut;
+                    return self.log(
+                        LogKind::Warn,
+                        "New flight: stopped waiting for SimBrief after 20 minutes.",
+                    );
+                }
+                if *checking || username.is_empty() {
+                    return Task::none();
+                }
+                *checking = true;
+                Task::perform(poll(username), Message::WatchPolled)
+            }
+            Message::WatchPolled(outcome) => {
+                let crate::planner::Watch::Waiting {
+                    baseline,
+                    checking,
+                    error,
+                    ..
+                } = &mut self.planner.watch
+                else {
+                    return Task::none();
+                };
+                *checking = false;
+                let timecode = match outcome {
+                    Ok(tc) => {
+                        *error = None;
+                        tc
+                    }
+                    Err(e) => {
+                        *error = Some(e);
+                        return Task::none();
+                    }
+                };
+                let Some(timecode) = timecode else {
+                    return Task::none();
+                };
+                match baseline {
+                    None => {
+                        *baseline = Some(timecode);
+                        Task::none()
+                    }
+                    Some(previous) if *previous == timecode => Task::none(),
+                    Some(_) => self.plan_generated(),
+                }
             }
             Message::ClearNotice => {
                 self.notice = None;
@@ -1482,6 +1657,101 @@ impl Wilco {
                 Task::batch([entry, self.next_install()])
             }
         }
+    }
+
+    /// Airline, type and registration of the last plan, for a blank New
+    /// flight form.
+    fn plan_prefill(&self) -> crate::planner::Prefill {
+        match &self.briefing {
+            Some(b) => crate::planner::Prefill {
+                airline: self
+                    .last_flight_info
+                    .icao_airline
+                    .clone()
+                    .unwrap_or_default(),
+                aircraft: b.aircraft.clone(),
+                registration: b.aircraft_reg.clone(),
+            },
+            None => crate::planner::Prefill {
+                airline: self
+                    .last_flight_info
+                    .icao_airline
+                    .clone()
+                    .unwrap_or_default(),
+                aircraft: self.last_flight_info.aircraft.clone().unwrap_or_default(),
+                registration: String::new(),
+            },
+        }
+    }
+
+    /// Destination of the last plan, offered as the next origin.
+    pub fn last_arrival(&self) -> Option<&str> {
+        match &self.briefing {
+            Some(b) => Some(b.arr.as_str()),
+            None => self.last_flight_info.destination.as_deref(),
+        }
+    }
+
+    /// Opens SimBrief's dispatch page pre-filled from New flight, then
+    /// watches the fetcher for the plan the pilot generates there.
+    fn open_dispatch(&mut self) -> Task<Message> {
+        let url = match crate::planner::dispatch_url(&self.planner.form) {
+            Ok(url) => url,
+            Err(e) => {
+                self.notify_user(NoticeKind::Warn, e);
+                return Task::none();
+            }
+        };
+        if let Err(e) = open::that_detached(&url) {
+            self.notify_user(NoticeKind::Bad, format!("Could not open the browser: {e}"));
+            return self.log(
+                LogKind::Bad,
+                format!("New flight: could not open browser: {e}"),
+            );
+        }
+        let mut tasks = vec![self.log(LogKind::Info, format!("Opened SimBrief dispatch: {url}"))];
+        let username = self.username.trim().to_string();
+        if username.is_empty() {
+            self.notify_user(
+                NoticeKind::Warn,
+                "SimBrief opened. Set your SimBrief ID so wilco can pick the new plan up.",
+            );
+            return Task::batch(tasks);
+        }
+        self.planner.watch = crate::planner::Watch::Waiting {
+            started: Instant::now(),
+            baseline: self.last_flight_info.timecode.clone(),
+            checking: false,
+            error: None,
+        };
+        // Confirm the baseline against SimBrief now, in case the stored one
+        // is missing.
+        tasks.push(Task::perform(poll(username), Message::WatchBaseline));
+        Task::batch(tasks)
+    }
+
+    /// The plan from New flight is on SimBrief: load the briefing, and
+    /// download the files when any formats are selected.
+    fn plan_generated(&mut self) -> Task<Message> {
+        self.planner.watch = crate::planner::Watch::Found;
+        desktop_notify("New flightplan", "Your SimBrief plan is ready in wilco.");
+        let mut tasks = vec![
+            self.log(LogKind::Data, "New flight: SimBrief plan generated."),
+            self.update(Message::LoadOfp),
+        ];
+        if self.selected_formats().is_empty() {
+            self.prompt = None;
+            self.notify_user(
+                NoticeKind::Good,
+                "New OFP loaded. Pick formats on the Flightplans tab to download the files.",
+            );
+        } else if self.busy {
+            // Something else is downloading or installing; offer it after.
+            self.prompt = Some(Prompt::NewPlan);
+        } else {
+            tasks.push(self.update(Message::Download));
+        }
+        Task::batch(tasks)
     }
 
     fn source_dir_ok(&self) -> bool {

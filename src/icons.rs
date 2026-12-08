@@ -25,3 +25,42 @@ pub fn view<'a, Message: 'a>(icon: Icon, colour: Color, size: f32) -> iced::Elem
         .align_y(Vertical::Center)
         .into()
 }
+
+/// The Lucide plane glyph points up and right. Rotate it to follow the route.
+pub fn arrival_bound_plane<'a, Message: 'a>(colour: Color) -> iced::Element<'a, Message> {
+    iced::widget::canvas(ArrivalBoundPlane(colour))
+        .width(24)
+        .height(24)
+        .into()
+}
+
+struct ArrivalBoundPlane(Color);
+
+impl<Message> iced::widget::canvas::Program<Message> for ArrivalBoundPlane {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Text};
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        frame.translate(iced::Vector::new(bounds.width / 2.0, bounds.height / 2.0));
+        frame.rotate(iced::Radians(std::f32::consts::FRAC_PI_4));
+        frame.fill_text(Text {
+            content: char::from(Icon::Plane).to_string(),
+            size: 20.0.into(),
+            color: self.0,
+            font: FONT,
+            horizontal_alignment: Horizontal::Center,
+            vertical_alignment: Vertical::Center,
+            ..Text::default()
+        });
+        vec![frame.into_geometry()]
+    }
+}

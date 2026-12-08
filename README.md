@@ -66,6 +66,21 @@ Enter that number into wilco once, and it'll remember it.
 
 ## The tabs
 
+### New flight
+
+Start a new SimBrief plan without retyping everything. Fill in what changes between flights:
+
+- **Flight**: enter a flight number and aircraft type. Airline and registration are optional. Leave registration blank to use your SimBrief airframe. The airline and type come over from your last plan.
+- **Route**: origin, destination and alternate. Leave the alternate blank and SimBrief picks one. The ⇆ button swaps origin and destination, and **Start at …** fills the origin with where your last plan ended.
+- **Weather & runways**: wilco pulls the live METAR for both airports and checks VATSIM for an online ATIS. It then suggests a runway at each end. Runways the ATIS names come first. Otherwise it picks the one with the most headwind, or the longest runway in light or variable wind. Every option shows its length and head/tail and crosswind. Picking a runway is optional; **Auto** leaves it to SimBrief.
+- **Remarks**: added to the ATC flight plan's `RMK/`, so they show up on VATSIM and IVAO.
+
+Hit **Open in SimBrief**. SimBrief's dispatch page opens in your browser with all of this filled in; check it and press **Generate** there. wilco checks SimBrief every 10 seconds (for up to 20 minutes) and picks the new plan up by itself. It loads the briefing and downloads your selected file formats.
+
+Once the plan is loaded, **File on VATSIM** (or **File on IVAO**) opens the network's prefile form with your flight plan already in it, using the link SimBrief puts in every OFP. You can also file from the OFP Briefing tab.
+
+Airport names, airline names and runway suggestions use the code database from [Code lookup](#code-lookup). If you haven't downloaded it yet, the page offers to. Weather is from [aviationweather.gov](https://aviationweather.gov) and ATIS from the public [VATSIM data feed](https://data.vatsim.net/v3/vatsim-data.json). Runway suggestions are a planning aid, not a clearance: on the network, the ATIS and ATC decide.
+
 ### Flightplans
 
 Tick the file formats your aircraft or add-ons need (PDF, FMS, X-Plane native format, etc.), then hit **Fetch and Download**. wilco drops each file into the correct X-Plane folder automatically, no manual copy-pasting required.
@@ -78,7 +93,7 @@ Point wilco at the folder where your Navigraph AIRAC ZIP downloads land, then en
 
 ### OFP Briefing
 
-A clean, readable one-page summary of your whole flight (route, fuel, weights, weather, and runway analysis) without needing to open the full SimBrief PDF.
+A clean, readable one-page summary of your whole flight (route, fuel, weights, weather, and runway analysis) without needing to open the full SimBrief PDF. **File on VATSIM** / **File on IVAO** open the network's prefile form for the loaded plan.
 
 ### OFP Document
 
@@ -132,11 +147,11 @@ Find any airline's or airport's codes without leaving the sim. Open **Utilities 
 - **Airlines**: ICAO, IATA, ATC callsign or name. `UAE` finds Emirates, `speedbird` finds British Airways (BAW/BA).
 - **Airports**: ICAO, IATA, GPS or local code, city or name. `lhr` finds EGLL, `lahore` finds OPLA/LHE.
 
-Each result shows every code with a copy button. Airports also link to their charts in the Charts tab, Wikipedia and website.
+Use **Set as airline**, **Set as departure**, **Set as arrival**, or **Set as alternate** to fill that field in your New flight draft while staying in Code lookup. Open **New flight** when you're ready to continue. Use **Find codes** on New flight to return to Code lookup with your search intact. Results also offer copy buttons, and airport results link to Charts, Wikipedia and the airport website when available.
 
-The first time, click **Download codes** (about 13 MB). The lists are saved on your computer and work offline after that. **Update codes** fetches fresh copies, and **Delete codes** removes them. They live in your cache folder: `~/.cache/wilco/codes` on Linux, `%LOCALAPPDATA%\wilco\codes` on Windows, `~/Library/Caches/wilco/codes` on macOS.
+The first time, click **Download codes** (about 17 MB, including runway data for runway suggestions). If you downloaded the codes before runway data was added, click **Update codes** once to get it. The lists are saved on your computer and work offline after that. **Update codes** fetches fresh copies, and **Delete codes** removes them. They live in your cache folder: `~/.cache/wilco/codes` on Linux, `%LOCALAPPDATA%\wilco\codes` on Windows, `~/Library/Caches/wilco/codes` on macOS.
 
-Airport data comes from [OurAirports](https://ourairports.com) (public domain) and airline data from [OpenFlights](https://openflights.org/data) (ODbL). OpenFlights is no longer actively updated, so very new or renamed airlines may be missing.
+Airport and runway data comes from [OurAirports](https://ourairports.com) (public domain) and airline data from [OpenFlights](https://openflights.org/data) (ODbL). OpenFlights is no longer actively updated, so very new or renamed airlines may be missing.
 
 ---
 
