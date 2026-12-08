@@ -50,6 +50,10 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
         status,
         hairline(),
         row![
+            button(text("Settings").size(size::SMALL))
+                .style(style::ghost)
+                .padding(style::pad(4.0, 6.0))
+                .on_press(Message::Page(Page::Settings)),
             button(text("Help").size(size::SMALL))
                 .style(style::ghost)
                 .padding(style::pad(4.0, 6.0))
@@ -118,6 +122,7 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
             }
         },
         Page::Directories => directories_page(app),
+        Page::Settings => settings_page(app),
         Page::Help => help_page(),
         Page::License => license_page(),
     };
@@ -2148,6 +2153,73 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
             .spacing(8)
             .into()
         ),
+    ]
+    .spacing(14)
+    .height(Length::Fill)
+    .into()
+}
+
+fn settings_page(app: &Wilco) -> Element<'_, Message> {
+    use crate::config::Graphics;
+
+    let mut options = Column::new().spacing(8);
+    for choice in Graphics::ALL {
+        let selected = app.graphics == choice;
+        let detail = match choice {
+            Graphics::Integrated => {
+                "Recommended. Draws on the low-power GPU, so on a laptop with two \
+                 GPUs the dedicated one can stay asleep and save battery."
+            }
+            Graphics::Dedicated => {
+                "Draws on the high-performance GPU. Only worth it if charts feel \
+                 slow to pan and zoom on the integrated GPU."
+            }
+            Graphics::Software => {
+                "Hardware acceleration off. The CPU draws everything, which gets \
+                 heavy with a live chart open. Use it if the window is blank or \
+                 glitches with your graphics driver."
+            }
+        };
+        let (mark, mark_colour) = if selected {
+            (Icon::Check, style::CYAN)
+        } else {
+            (Icon::Unchecked, style::SUBTLE)
+        };
+        options = options.push(
+            button(
+                row![
+                    icons::view::<Message>(mark, mark_colour, 16.0),
+                    column![
+                        text(choice.to_string()).size(size::LABEL),
+                        text(detail).size(size::SMALL).color(style::MUTED),
+                    ]
+                    .spacing(3),
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center),
+            )
+            .style(style::chip(selected))
+            .padding(style::pad(10.0, 12.0))
+            .width(Length::Fill)
+            .on_press(Message::Graphics(choice)),
+        );
+    }
+
+    let status = if app.graphics == app.graphics_running {
+        text("Saved. In use now.").size(size::CAPTION).color(style::SUBTLE)
+    } else {
+        text(format!(
+            "Saved. WILCO is still running on {} until you restart it.",
+            app.graphics_running
+        ))
+        .size(size::CAPTION)
+        .color(style::AMBER)
+    };
+
+    column![
+        page_head("Settings"),
+        panel("graphics", column![options, status].spacing(10).into()),
+        Space::new(Length::Fill, Length::Fill),
     ]
     .spacing(14)
     .height(Length::Fill)
