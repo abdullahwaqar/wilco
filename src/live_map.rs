@@ -10,12 +10,14 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
+use iced::widget::image::Handle;
 use iced::{Color, Task};
 use map_iced::annotation_system::annotation_support::{AnnotationKey, MercatorRectangle};
 use map_iced::annotation_system::path_system::PathKey;
 use map_iced::annotation_system::waypoint_system::{
     Bytes, WaypointKey, WaypointLabel, WaypointSymbol,
 };
+use map_iced::gui_system::image_overlay::ImageOverlay;
 use map_iced::gui_system::map_widget_system::{
     FocusTarget, MapEvent, MapWidgetMessage, MapWidgetSystem,
 };
@@ -24,6 +26,7 @@ use map_iced::gui_system::tile_cache_construction::{
 };
 use map_iced::gui_system::LatitudeLongitude;
 
+use crate::chart_overlay::{self, Corners};
 use crate::navaids::{self, Navaid};
 use crate::style;
 use crate::xplane::Fix;
@@ -68,6 +71,33 @@ pub const TRACK_COLOUR: Color = style::OWNSHIP;
 const VOR_COLOUR: Color = iced::color!(0x2f, 0x7d, 0xd8);
 const NDB_COLOUR: Color = iced::color!(0x9b, 0x59, 0xb6);
 const HALO: Color = Color::WHITE;
+
+/// Most charts kept on the map at once; adding one more drops the oldest.
+/// Each costs two full-size RGBA copies (raw and prepared).
+const MAX_CHARTS: usize = 4;
+/// Starting opacity of chart overlays.
+const CHART_OPACITY: f32 = 0.85;
+
+/// A ChartFox chart laid on the map.
+struct ChartOnMap {
+    id: String,
+    name: String,
+    corners: Corners,
+    width: u32,
+    height: u32,
+    /// As rendered for the Charts tab.
+    raw: Handle,
+    /// Prepared for the map, and whether for a dark style.
+    shown: Option<(bool, PreparedChart)>,
+}
+
+/// A chart made see-through and turned north-up, with where it lies.
+#[derive(Debug, Clone)]
+pub struct PreparedChart {
+    handle: Handle,
+    north_west: (f64, f64),
+    south_east: (f64, f64),
+}
 
 /// Free tile sources that need no API key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -198,6 +228,15 @@ pub enum Msg {
     ShowFixes(bool),
     ShowNavaids(bool),
     NavaidsLoaded(Result<Arc<Vec<Navaid>>, String>),
+    /// A chart's pixels prepared for a light (`dark: false`) or dark map.
+    ChartPrepared {
+        id: String,
+        dark: bool,
+        chart: PreparedChart,
+    },
+    RemoveChart(String),
+    FocusChart(String),
+    ChartOpacity(f32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -243,6 +282,9 @@ pub struct State {
     /// Where the aircraft was at the last navaid pick.
     navaid_anchor: Option<(f64, f64)>,
     pub navaid_count: usize,
+
+    charts: Vec<ChartOnMap>,
+    pub chart_opacity: f32,
 }
 
 impl State {
@@ -273,6 +315,8 @@ impl State {
             navaid_keys: HashMap::new(),
             navaid_anchor: None,
             navaid_count: 0,
+            charts: Vec::new(),
+            chart_opacity: CHART_OPACITY,
         }
     }
 
@@ -319,6 +363,7 @@ impl State {
                 self.sync_track();
                 self.sync_fixes();
                 self.sync_navaids(true);
+                self.sync_charts();
                 if let Some(fix) = self.fix {
                     self.place_aircraft(fix);
                 }
@@ -329,13 +374,20 @@ impl State {
                             map.jump_to(self.widget, FocusTarget::around(at, AROUND_AIRCRAFT_M));
                         }
                     }
-                    None => {
-                        self.route_framed = false;
-                        self.initial_focus();
-                    }
+                    None => match self.charts.last().map(|c| c.id.clone()) {
+                        // A chart sent to the map is what the user wants to see.
+                        Some(id) => self.focus_chart(&id, false),
+                        None => {
+                            self.route_framed = false;
+                            self.initial_focus();
+                        }
+                    },
                 }
                 let generation = self.generation;
-                task.map(move |m| Msg::Map(generation, Box::new(m)))
+                Task::batch([
+                    task.map(move |m| Msg::Map(generation, Box::new(m))),
+                    self.prepare_charts(),
+                ])
             }
             Err(e) => {
                 self.map = None;
@@ -389,6 +441,29 @@ impl State {
                 self.sync_navaids(true);
                 return self.ensure_navaids();
             }
+            Msg::ChartPrepared {
+                id,
+                dark,
+                chart: prepared,
+            } => {
+                if let Some(chart) = self.charts.iter_mut().find(|c| c.id == id) {
+                    chart.shown = Some((dark, prepared));
+                    self.sync_charts();
+                }
+            }
+            Msg::RemoveChart(id) => {
+                self.charts.retain(|c| c.id != id);
+                self.sync_charts();
+            }
+            Msg::FocusChart(id) => {
+                // Looking at a chart means not being dragged back to the aircraft.
+                self.follow = false;
+                self.focus_chart(&id, true);
+            }
+            Msg::ChartOpacity(opacity) => {
+                self.chart_opacity = opacity.clamp(0.1, 1.0);
+                self.sync_charts();
+            }
             Msg::NavaidsLoaded(result) => {
                 self.navaids_loading = false;
                 match result {
@@ -402,6 +477,119 @@ impl State {
             }
         }
         Task::none()
+    }
+
+    pub fn has_chart(&self, id: &str) -> bool {
+        self.charts.iter().any(|c| c.id == id)
+    }
+
+    /// The charts on the map as (id, name, still preparing), oldest first.
+    pub fn charts(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        self.charts
+            .iter()
+            .map(|c| (c.id.as_str(), c.name.as_str(), c.shown.is_none()))
+    }
+
+    /// Puts a chart on the map, or takes it off if it is already there.
+    pub fn toggle_chart(&mut self, source: chart_overlay::Source) -> Task<Msg> {
+        if self.has_chart(&source.id) {
+            return self.update(Msg::RemoveChart(source.id));
+        }
+        if self.charts.len() >= MAX_CHARTS {
+            self.charts.remove(0);
+        }
+        let id = source.id.clone();
+        self.charts.push(ChartOnMap {
+            id: source.id,
+            name: source.name,
+            corners: source.corners,
+            width: source.width,
+            height: source.height,
+            raw: source.handle,
+            shown: None,
+        });
+        if self.fix.is_none() || !self.follow {
+            self.focus_chart(&id, false);
+        }
+        self.sync_charts();
+        self.prepare_charts()
+    }
+
+    /// Prepares every chart not yet prepared for the current style.
+    fn prepare_charts(&mut self) -> Task<Msg> {
+        let dark = self.style.is_dark();
+        let tasks = self
+            .charts
+            .iter()
+            .filter(|c| c.shown.as_ref().is_none_or(|(d, _)| *d != dark))
+            .filter_map(|c| {
+                let pixels = chart_overlay::pixels(&c.raw)?.to_vec();
+                let (id, width, height, corners) = (c.id.clone(), c.width, c.height, c.corners);
+                Some(Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            let rgba = chart_overlay::prepare(&pixels, dark);
+                            chart_overlay::north_up(&rgba, width, height, &corners)
+                        })
+                        .await
+                        .ok()
+                    },
+                    move |chart| match chart {
+                        Some(n) => Msg::ChartPrepared {
+                            id: id.clone(),
+                            dark,
+                            chart: PreparedChart {
+                                handle: Handle::from_rgba(n.width, n.height, n.rgba),
+                                north_west: n.north_west,
+                                south_east: n.south_east,
+                            },
+                        },
+                        None => Msg::RemoveChart(id.clone()),
+                    },
+                ))
+            })
+            .collect::<Vec<_>>();
+        Task::batch(tasks)
+    }
+
+    /// Hands the prepared charts to the map. A chart still being prepared
+    /// for a new style keeps showing its old version meanwhile.
+    fn sync_charts(&mut self) {
+        let Some(map) = self.map.as_mut() else {
+            return;
+        };
+        let at = |(lat, lon): (f64, f64)| LatitudeLongitude::new(lat, lon);
+        let overlays = self
+            .charts
+            .iter()
+            .filter_map(|c| {
+                let (_, chart) = c.shown.as_ref()?;
+                Some(ImageOverlay {
+                    handle: chart.handle.clone(),
+                    north_west: at(chart.north_west),
+                    south_east: at(chart.south_east),
+                    opacity: self.chart_opacity,
+                })
+            })
+            .collect();
+        map.set_image_overlays(overlays);
+    }
+
+    fn focus_chart(&mut self, id: &str, animate: bool) {
+        let Some(chart) = self.charts.iter().find(|c| c.id == id) else {
+            return;
+        };
+        let c = chart.corners;
+        let corners = [c.top_left, c.top_right, c.bottom_left, c.bottom_right()]
+            .map(|(lat, lon)| LatitudeLongitude::new(lat, lon));
+        let (Some(map), Some(target)) = (self.map.as_mut(), route_target(&corners)) else {
+            return;
+        };
+        if animate {
+            map.animate_to(self.widget, target);
+        } else {
+            map.jump_to(self.widget, target);
+        }
     }
 
     /// Starts loading the navaid database if it is wanted and not there yet.

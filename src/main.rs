@@ -3,6 +3,7 @@
 mod airac;
 mod annotate;
 mod app;
+mod chart_overlay;
 mod chart_view;
 mod chartfox;
 mod charts;

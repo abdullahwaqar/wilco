@@ -2,7 +2,7 @@
 //! over the map, and a readout of the aircraft underneath.
 
 use iced::alignment::Vertical;
-use iced::widget::{button, checkbox, column, container, pick_list, row, text, Space};
+use iced::widget::{button, checkbox, column, container, pick_list, row, slider, text, Row, Space};
 use iced::{Color, Element, Length};
 
 use crate::app::Message;
@@ -143,8 +143,11 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
     .spacing(12)
     .align_y(Vertical::Center);
 
-    let mut sections =
-        column![container(column![toolbar, layers].spacing(10)).padding(style::pad(10.0, 14.0))];
+    let mut header = column![toolbar, layers].spacing(10);
+    if let Some(charts) = charts_row(state) {
+        header = header.push(charts);
+    }
+    let mut sections = column![container(header).padding(style::pad(10.0, 14.0))];
     if let (Some(_), Some(error)) = (state.map(), &state.error) {
         sections = sections.push(
             container(text(error.as_str()).size(size::SMALL))
@@ -239,4 +242,57 @@ fn caption<'a>(label: &str, colour: Color) -> Element<'a, Message> {
         .size(size::CAPTION)
         .color(colour)
         .into()
+}
+
+/// The charts laid on the map: a chip each (click to fly there, × to take
+/// it off) and one opacity slider for all of them.
+fn charts_row(state: &State) -> Option<Element<'_, Message>> {
+    let mut chips = Row::new().spacing(6).align_y(Vertical::Center);
+    let mut any = false;
+    for (id, name, preparing) in state.charts() {
+        any = true;
+        let label = if preparing {
+            format!("{name} …")
+        } else {
+            name.to_string()
+        };
+        chips = chips.push(
+            row![
+                button(text(label).size(size::SMALL))
+                    .style(style::chip(false))
+                    .padding(style::pad(4.0, 8.0))
+                    .on_press(Message::Map(Msg::FocusChart(id.to_string()))),
+                button(text("×").size(size::SMALL))
+                    .style(style::ghost)
+                    .padding(style::pad(4.0, 6.0))
+                    .on_press(Message::Map(Msg::RemoveChart(id.to_string()))),
+            ]
+            .spacing(0)
+            .align_y(Vertical::Center),
+        );
+    }
+    if !any {
+        return None;
+    }
+    Some(
+        row![
+            text("Charts").size(size::SMALL).color(style::SUBTLE),
+            chips,
+            Space::new().width(Length::Fill).height(Length::Shrink),
+            text("Opacity").size(size::SMALL).color(style::SUBTLE),
+            slider(0.1..=1.0, state.chart_opacity, |v| {
+                Message::Map(Msg::ChartOpacity(v))
+            })
+            .step(0.05_f32)
+            .width(Length::Fixed(140.0)),
+            text(format!("{:.0}%", state.chart_opacity * 100.0))
+                .size(size::SMALL)
+                .font(style::NUMERIC)
+                .color(style::MUTED)
+                .width(Length::Fixed(40.0)),
+        ]
+        .spacing(12)
+        .align_y(Vertical::Center)
+        .into(),
+    )
 }
