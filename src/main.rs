@@ -10,6 +10,8 @@ mod config;
 mod formats;
 mod georef;
 mod icons;
+mod lookup;
+mod lookup_view;
 mod ofp;
 mod paths;
 mod simbrief;

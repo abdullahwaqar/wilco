@@ -64,7 +64,7 @@ Enter that number into wilco once, and it'll remember it.
 
 ---
 
-## The five tabs
+## The tabs
 
 ### Flightplans
 
@@ -122,6 +122,21 @@ Georeferencing on ChartFox is crowd-sourced, so not every chart has it yet. You 
 **Building from source?** ChartFox's API needs a client ID. Request one at [chartfox.org/developers](https://chartfox.org/developers), register `http://127.0.0.1:47219/callback` as the redirect URI, and either build with `WILCO_CHARTFOX_CLIENT_ID=<id> cargo build --release` or paste the ID into the Charts tab. Release builds read it from the `CHARTFOX_CLIENT_ID` repository secret.
 
 Chart data powered by ChartFox. Not for real-world navigation.
+
+## Utilities
+
+### Code lookup
+
+Find any airline's or airport's codes without leaving the sim. Open **Utilities → Code lookup**, pick **Airlines** or **Airports**, and type anything you know:
+
+- **Airlines**: ICAO, IATA, ATC callsign or name. `UAE` finds Emirates, `speedbird` finds British Airways (BAW/BA).
+- **Airports**: ICAO, IATA, GPS or local code, city or name. `lhr` finds EGLL, `lahore` finds OPLA/LHE.
+
+Each result shows every code with a copy button. Airports also link to their charts in the Charts tab, Wikipedia and website.
+
+The first time, click **Download codes** (about 13 MB). The lists are saved on your computer and work offline after that. **Update codes** fetches fresh copies, and **Delete codes** removes them. They live in your cache folder: `~/.cache/wilco/codes` on Linux, `%LOCALAPPDATA%\wilco\codes` on Windows, `~/Library/Caches/wilco/codes` on macOS.
+
+Airport data comes from [OurAirports](https://ourairports.com) (public domain) and airline data from [OpenFlights](https://openflights.org/data) (ODbL). OpenFlights is no longer actively updated, so very new or renamed airlines may be missing.
 
 ---
 
