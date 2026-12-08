@@ -6,7 +6,7 @@ use iced::widget::scrollable;
 use iced::{Subscription, Task, Theme};
 
 use crate::airac::{self, AIRAC_TARGETS};
-use crate::config::{self, Config, FlightInfo};
+use crate::config::{self, Config, FlightInfo, Graphics};
 use crate::formats::{self, FORMATS};
 use crate::simbrief::{self, Ofp};
 use crate::style;
@@ -39,6 +39,7 @@ pub enum Tab {
 pub enum Page {
     Main,
     Directories,
+    Settings,
     Help,
     License,
 }
@@ -233,6 +234,7 @@ pub enum Message {
     DirPicked(String, Option<String>),
 
     ToggleAutoUpdate(bool),
+    Graphics(Graphics),
     Poll,
     Polled(Result<Option<String>, String>),
 
@@ -338,6 +340,11 @@ pub struct Wilco {
     pub document_page: usize,
 
     pub charts: crate::charts::State,
+
+    /// Saved renderer choice, applied on the next launch.
+    pub graphics: Graphics,
+    /// The renderer this session started with.
+    pub graphics_running: Graphics,
 }
 
 impl Wilco {
@@ -435,6 +442,9 @@ impl Wilco {
             ofp_busy: false,
             ofp_error: None,
             document_page: 0,
+
+            graphics: config.graphics,
+            graphics_running: config.graphics,
 
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
@@ -712,6 +722,7 @@ impl Wilco {
             chartfox_redirect_port: self.charts.persisted().1,
             xplane_host: self.charts.persisted().2,
             xplane_port: self.charts.persisted().3,
+            graphics: self.graphics,
         }
     }
 
@@ -829,6 +840,19 @@ impl Wilco {
                 Task::none()
             }
             Message::DirPicked(_, None) => Task::none(),
+
+            Message::Graphics(choice) => {
+                if choice == self.graphics {
+                    return Task::none();
+                }
+                self.graphics = choice;
+                let note = if choice == self.graphics_running {
+                    format!("Graphics: {choice}.")
+                } else {
+                    format!("Graphics: {choice}. Takes effect when WILCO restarts.")
+                };
+                Task::batch([self.log(LogKind::Info, note), self.save_quietly()])
+            }
 
             Message::ToggleAutoUpdate(value) => {
                 self.auto_update = value;

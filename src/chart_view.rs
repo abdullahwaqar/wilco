@@ -2,6 +2,8 @@
 //! pan/zoom chart viewer that draws the X-Plane aircraft on top of
 //! georeferenced charts.
 
+use std::cell::Cell;
+
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{
@@ -941,24 +943,43 @@ impl<'a> Viewer<'a> {
         }
     }
 
-    fn draw_drawings(&self, frame: &mut Frame, gesture: &Gesture, cursor: Option<Point>) {
-        let size = frame.size();
-        let strokes = self.book.strokes();
-        for (i, s) in strokes.iter().enumerate() {
-            let open = self.book.route_open() && i + 1 == strokes.len();
-            if let (true, Some(Tool::Route), Some(p), Some(&last)) =
-                (open, self.book.tool, cursor, s.points.last())
-            {
-                // Preview of the leg the next click would add.
-                self.draw_stroke(frame, s.kind, s.ink, s.width, &[last, self.to_fraction(size, p)]);
-            }
+    /// The saved strokes. Depends only on the page and the view, so it is
+    /// drawn into a cache and reused while those stay put.
+    fn draw_saved(&self, frame: &mut Frame) {
+        for s in self.book.strokes() {
             self.draw_stroke(frame, s.kind, s.ink, s.width, &s.points);
             if s.kind == Kind::Route {
                 self.draw_route_ends(frame, s.ink, &s.points);
             }
         }
+    }
+
+    /// What follows the pointer: the leg the next route click would add and
+    /// a freehand stroke still being drawn.
+    fn draw_pending(&self, frame: &mut Frame, gesture: &Gesture, cursor: Option<Point>) {
+        let size = frame.size();
+        if let (true, Some(Tool::Route), Some(p), Some(s)) = (
+            self.book.route_open(),
+            self.book.tool,
+            cursor,
+            self.book.strokes().last(),
+        ) {
+            if let Some(&last) = s.points.last() {
+                self.draw_stroke(frame, s.kind, s.ink, s.width, &[last, self.to_fraction(size, p)]);
+            }
+        }
         if let Gesture::Ink { stroke, .. } = gesture {
             self.draw_stroke(frame, stroke.kind, stroke.ink, stroke.width, &stroke.points);
+        }
+    }
+
+    /// Everything the cached strokes depend on.
+    fn saved_key(&self, size: Size) -> SavedKey {
+        SavedKey {
+            size,
+            scale: self.camera.scale,
+            center: self.center(),
+            revision: self.book.revision(),
         }
     }
 }
@@ -973,6 +994,23 @@ const ERASER_REACH: f32 = 8.0;
 const DOUBLE_CLICK_REACH: f32 = 6.0;
 /// Freehand points closer together than this are dropped.
 const INK_SPACING: f32 = 2.0;
+
+/// Per-canvas state that survives between frames.
+#[derive(Default)]
+pub struct Memo {
+    gesture: Gesture,
+    /// Tessellated saved strokes, valid for `saved_for`.
+    saved: canvas::Cache,
+    saved_for: Cell<Option<SavedKey>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct SavedKey {
+    size: Size,
+    scale: f32,
+    center: (f32, f32),
+    revision: u64,
+}
 
 /// What the held mouse button is doing.
 #[derive(Default)]
@@ -993,11 +1031,11 @@ pub enum Gesture {
 }
 
 impl canvas::Program<Msg> for Viewer<'_> {
-    type State = Gesture;
+    type State = Memo;
 
     fn update(
         &self,
-        gesture: &mut Gesture,
+        memo: &mut Memo,
         event: canvas::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
@@ -1007,6 +1045,7 @@ impl canvas::Program<Msg> for Viewer<'_> {
             return (Status::Ignored, None);
         }
         let size = bounds.size();
+        let gesture = &mut memo.gesture;
 
         match event {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(button)) => {
@@ -1149,7 +1188,7 @@ impl canvas::Program<Msg> for Viewer<'_> {
 
     fn draw(
         &self,
-        gesture: &Gesture,
+        memo: &Memo,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
@@ -1179,7 +1218,13 @@ impl canvas::Program<Msg> for Viewer<'_> {
             return vec![frame.into_geometry()];
         }
 
-        self.draw_drawings(&mut frame, gesture, cursor.position_in(bounds));
+        let key = self.saved_key(size);
+        if memo.saved_for.get() != Some(key) {
+            memo.saved.clear();
+            memo.saved_for.set(Some(key));
+        }
+        let saved = memo.saved.draw(renderer, size, |frame| self.draw_saved(frame));
+        self.draw_pending(&mut frame, &memo.gesture, cursor.position_in(bounds));
 
         // Taxi trail.
         if self.trail.len() > 1 {
@@ -1255,13 +1300,13 @@ impl canvas::Program<Msg> for Viewer<'_> {
             }
         }
 
-        vec![frame.into_geometry()]
+        vec![saved, frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, gesture: &Gesture, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn mouse_interaction(&self, memo: &Memo, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         if self.layer == Layer::Sheet {
             mouse::Interaction::default()
-        } else if matches!(gesture, Gesture::Pan { .. }) {
+        } else if matches!(memo.gesture, Gesture::Pan { .. }) {
             mouse::Interaction::Grabbing
         } else if cursor.is_over(bounds) && self.book.tool.is_some() {
             mouse::Interaction::Crosshair

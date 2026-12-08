@@ -124,6 +124,23 @@ fn fix_from(values: &[Option<f32>; 5]) -> Option<Fix> {
     })
 }
 
+/// Whether `next` differs enough from the last fix sent to be worth a
+/// redraw. X-Plane keeps streaming identical values while the aircraft is
+/// parked or the sim is paused, and every event redraws the whole window.
+fn moved(last: &Fix, next: &Fix) -> bool {
+    let (dlat, dlon) = (
+        next.lat - last.lat,
+        (next.lon - last.lon) * last.lat.to_radians().cos(),
+    );
+    let metres = (dlat * dlat + dlon * dlon).sqrt() * 111_320.0;
+    let turn = (next.heading - last.heading).rem_euclid(360.0);
+    let turn = turn.min(360.0 - turn);
+    metres > 0.3
+        || turn > 0.5
+        || (next.ground_speed - last.ground_speed).abs() > 0.5
+        || next.on_ground != last.on_ground
+}
+
 async fn run(
     host: &str,
     port: u16,
@@ -162,6 +179,9 @@ async fn run(
     let mut last_heard: Option<Instant> = None;
     let mut last_asked = Instant::now();
     let mut reported_waiting = true;
+    // Last fix sent to the UI. Cleared after `Waiting` so the first fix of a
+    // new connection always goes out and flips the link back to live.
+    let mut sent: Option<Fix> = None;
 
     loop {
         match tokio::time::timeout(Duration::from_millis(500), socket.recv_from(&mut buf)).await {
@@ -170,8 +190,11 @@ async fn run(
                     last_heard = Some(Instant::now());
                     reported_waiting = false;
                     if let Some(fix) = fix_from(&values) {
-                        if output.send(Event::Fix(fix)).await.is_err() {
-                            return Ok(());
+                        if sent.is_none_or(|last| moved(&last, &fix)) {
+                            sent = Some(fix);
+                            if output.send(Event::Fix(fix)).await.is_err() {
+                                return Ok(());
+                            }
                         }
                     }
                 }
@@ -190,6 +213,7 @@ async fn run(
             last_asked = Instant::now();
             if !reported_waiting {
                 reported_waiting = true;
+                sent = None;
                 if output.send(Event::Waiting).await.is_err() {
                     return Ok(());
                 }
@@ -225,6 +249,27 @@ mod tests {
         assert!((fix.lat - 51.4706).abs() < 1e-4);
         assert!((fix.ground_speed - 14.58).abs() < 0.01);
         assert!(fix.on_ground);
+    }
+
+    #[test]
+    fn skips_unchanged_fixes() {
+        let parked = Fix {
+            lat: 51.4706,
+            lon: -0.4619,
+            heading: 359.8,
+            ground_speed: 0.0,
+            on_ground: true,
+        };
+        assert!(!moved(&parked, &parked));
+        // Float noise from the sim must not count as movement.
+        assert!(!moved(&parked, &Fix { lat: parked.lat + 1e-7, ..parked }));
+        // About a metre north.
+        assert!(moved(&parked, &Fix { lat: parked.lat + 1e-5, ..parked }));
+        // Turning through north is a 0.4 degree turn, not 359.6.
+        assert!(!moved(&parked, &Fix { heading: 0.2, ..parked }));
+        assert!(moved(&parked, &Fix { heading: 1.0, ..parked }));
+        assert!(moved(&parked, &Fix { ground_speed: 3.0, ..parked }));
+        assert!(moved(&parked, &Fix { on_ground: false, ..parked }));
     }
 
     #[test]

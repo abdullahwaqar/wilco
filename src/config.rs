@@ -26,6 +26,52 @@ pub struct FlightInfo {
     pub destination_name: Option<String>,
 }
 
+/// Which renderer draws the window. Read once at startup, before the window
+/// exists, so a change takes effect on the next launch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Graphics {
+    /// The low-power GPU, which on a hybrid laptop is the integrated one.
+    /// Plenty for a 2D app and lets the dedicated GPU sleep.
+    #[default]
+    Integrated,
+    /// The high-performance GPU.
+    Dedicated,
+    /// No GPU at all: the CPU draws every frame.
+    Software,
+}
+
+impl Graphics {
+    pub const ALL: [Graphics; 3] = [Graphics::Integrated, Graphics::Dedicated, Graphics::Software];
+
+    /// Points iced and wgpu at the chosen renderer through the environment
+    /// variables they read at startup. A variable the user set themselves
+    /// wins, so `WGPU_POWER_PREF` and `ICED_BACKEND` still work for debugging.
+    /// Call before any other thread starts.
+    pub fn apply(self) {
+        let set = |key: &str, value: &str| {
+            if std::env::var_os(key).is_none() {
+                std::env::set_var(key, value);
+            }
+        };
+        match self {
+            Graphics::Integrated => set("WGPU_POWER_PREF", "low"),
+            Graphics::Dedicated => set("WGPU_POWER_PREF", "high"),
+            Graphics::Software => set("ICED_BACKEND", "tiny-skia"),
+        }
+    }
+}
+
+impl std::fmt::Display for Graphics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Graphics::Integrated => "Integrated GPU (power saving)",
+            Graphics::Dedicated => "Dedicated GPU (high performance)",
+            Graphics::Software => "Software (no GPU)",
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -69,6 +115,8 @@ pub struct Config {
     pub xplane_host: String,
     #[serde(default = "default_xplane_port")]
     pub xplane_port: u16,
+    #[serde(default, deserialize_with = "loose_graphics")]
+    pub graphics: Graphics,
 }
 
 impl Default for Config {
@@ -94,6 +142,7 @@ impl Default for Config {
             chartfox_redirect_port: default_chartfox_port(),
             xplane_host: default_xplane_host(),
             xplane_port: default_xplane_port(),
+            graphics: Graphics::default(),
         }
     }
 }
@@ -138,6 +187,13 @@ fn loose_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
         serde_json::Value::Number(n) => n.to_string(),
         _ => String::new(),
     })
+}
+
+/// An unknown value from a newer or hand-edited config falls back to the
+/// default rather than failing the whole file.
+fn loose_graphics<'de, D: Deserializer<'de>>(d: D) -> Result<Graphics, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// Where settings live. `WILCO_CONFIG` wins, then a portable file next to the
@@ -225,6 +281,28 @@ pub fn load() -> Loaded {
         config: Config::default(),
         imported_from: None,
         error: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graphics_round_trips_and_tolerates_junk() {
+        let config = Config {
+            graphics: Graphics::Software,
+            ..Config::default()
+        };
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains("\"graphics\":\"software\""));
+        let back: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.graphics, Graphics::Software);
+
+        let missing: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(missing.graphics, Graphics::Integrated);
+        let junk: Config = serde_json::from_str(r#"{"graphics":"quantum"}"#).unwrap();
+        assert_eq!(junk.graphics, Graphics::Integrated);
     }
 }
 

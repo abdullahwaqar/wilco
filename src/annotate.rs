@@ -96,6 +96,9 @@ pub struct Book {
     undo: Vec<Page>,
     redo: Vec<Page>,
     saved: BTreeMap<String, Vec<Stroke>>,
+    /// Bumped whenever the page may have changed, so the viewer knows when
+    /// its cached drawing geometry is out of date.
+    revision: u64,
 }
 
 impl Book {
@@ -116,6 +119,7 @@ impl Book {
             undo: Vec::new(),
             redo: Vec::new(),
             saved,
+            revision: 0,
         }
     }
 
@@ -137,6 +141,7 @@ impl Book {
 
     /// Turns to the page for `chart`. Undo history does not cross charts.
     pub fn open(&mut self, chart: &str) {
+        self.touch();
         self.chart = chart.to_string();
         self.page = Page {
             strokes: self.saved.get(chart).cloned().unwrap_or_default(),
@@ -144,6 +149,14 @@ impl Book {
         };
         self.undo.clear();
         self.redo.clear();
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn strokes(&self) -> &[Stroke] {
@@ -178,6 +191,7 @@ impl Book {
     /// Adds a freehand stroke drawn on `chart`. Dropped when another chart
     /// finished loading while the stroke was being drawn.
     pub fn add(&mut self, chart: &str, stroke: Stroke) {
+        self.touch();
         if chart != self.chart || stroke.points.is_empty() {
             return;
         }
@@ -189,6 +203,7 @@ impl Book {
     /// Starts a route or extends the open one. A click on the last point
     /// (that is, a double-click) finishes it.
     pub fn route_point(&mut self, at: Pt, radius: f32, aspect: f32) {
+        self.touch();
         if self.page.route_open {
             let last = self.page.strokes.last().and_then(|s| s.points.last());
             if last.is_some_and(|&p| distance(p, at, aspect) <= radius) {
@@ -213,6 +228,7 @@ impl Book {
     }
 
     pub fn finish_route(&mut self) {
+        self.touch();
         if !std::mem::take(&mut self.page.route_open) {
             return;
         }
@@ -225,6 +241,7 @@ impl Book {
 
     /// Removes the topmost stroke under `at`.
     pub fn erase(&mut self, at: Pt, radius: f32, aspect: f32) -> bool {
+        self.touch();
         // Undo can reopen a route while the eraser is picked.
         self.finish_route();
         let hit = self
@@ -240,6 +257,7 @@ impl Book {
     }
 
     pub fn clear(&mut self) {
+        self.touch();
         self.finish_route();
         if !self.page.strokes.is_empty() {
             self.remember();
@@ -248,12 +266,14 @@ impl Book {
     }
 
     pub fn undo(&mut self) {
+        self.touch();
         if let Some(page) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.page, page));
         }
     }
 
     pub fn redo(&mut self) {
+        self.touch();
         if let Some(page) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.page, page));
         }
