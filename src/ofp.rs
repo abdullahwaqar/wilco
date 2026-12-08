@@ -82,6 +82,12 @@ pub struct Briefing {
     /// `None` if the OFP has no TLR at all (the "Runway Analysis" option
     /// wasn't enabled when it was generated).
     pub tlr: Option<TlrReport>,
+
+    /// SimBrief's ready-made prefile links (`prefile.vatsim.link` and
+    /// `prefile.ivao.link`), which open the network's flight plan form
+    /// with this OFP's ICAO flight plan filled in.
+    pub vatsim_prefile: Option<String>,
+    pub ivao_prefile: Option<String>,
 }
 
 const DASH: &str = "—";
@@ -291,6 +297,15 @@ pub fn parse(json: &Value) -> Briefing {
     b.navlog = parse_navlog(json);
     b.tlr = parse_tlr(json);
 
+    let prefile = |network: &str| {
+        json.get("prefile")
+            .and_then(|p| p.get(network))
+            .and_then(|n| field(n, "link"))
+            .filter(|link| link.starts_with("https://"))
+    };
+    b.vatsim_prefile = prefile("vatsim");
+    b.ivao_prefile = prefile("ivao");
+
     b
 }
 
@@ -351,6 +366,27 @@ pub struct WxCard {
 fn wind_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"\b(\d{3}|VRB)(\d{2,3})(G(\d{2,3}))?(KT|MPS)\b").unwrap())
+}
+
+/// Surface wind from a METAR, in knots. `direction` is `None` for VRB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wind {
+    pub direction: Option<f64>,
+    pub speed: f64,
+    pub gust: Option<f64>,
+}
+
+pub fn wind(raw: &str) -> Option<Wind> {
+    let caps = wind_re().captures(raw)?;
+    let factor = if &caps[5] == "MPS" { 1.943_84 } else { 1.0 };
+    Some(Wind {
+        direction: caps[1].parse::<f64>().ok(),
+        speed: caps[2].parse::<f64>().ok()? * factor,
+        gust: caps
+            .get(4)
+            .and_then(|m| m.as_str().parse::<f64>().ok())
+            .map(|g| g * factor),
+    })
 }
 
 fn vis_meters_re() -> &'static Regex {

@@ -21,10 +21,14 @@ const AIRPORTS_URL: &str = "https://davidmegginson.github.io/ourairports-data/ai
 const COUNTRIES_URL: &str = "https://davidmegginson.github.io/ourairports-data/countries.csv";
 const AIRLINES_URL: &str =
     "https://raw.githubusercontent.com/jpatokal/openflights/master/data/airlines.dat";
+const RUNWAYS_URL: &str = "https://davidmegginson.github.io/ourairports-data/runways.csv";
 
 const AIRPORTS_FILE: &str = "airports.csv";
 const COUNTRIES_FILE: &str = "countries.csv";
 const AIRLINES_FILE: &str = "airlines.dat";
+/// Optional: caches from before runway suggestions existed don't have it,
+/// and still load without it.
+const RUNWAYS_FILE: &str = "runways.csv";
 
 /// Rows shown at once. Anything past this is a sign the query is too loose,
 /// and the count line says so.
@@ -151,12 +155,81 @@ impl Airport {
     }
 }
 
+/// One usable end of a runway, e.g. 27L at EGLL.
+#[derive(Debug, Clone)]
+pub struct RunwayEnd {
+    pub ident: String,
+    /// True heading. Falls back to the reciprocal end or the runway number
+    /// when OurAirports has no heading.
+    pub heading: f64,
+    pub length_ft: Option<u32>,
+    pub surface: String,
+    /// Asphalt, concrete and the like, as opposed to grass, gravel or water.
+    pub hard: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Db {
     pub airlines: Vec<Airline>,
     pub airports: Vec<Airport>,
+    /// Open runway ends by OurAirports ident. `None` when the cache predates
+    /// runway data.
+    pub runways: Option<HashMap<String, Vec<RunwayEnd>>>,
+    /// ICAO, GPS and ident codes to an index into `airports`.
+    by_code: HashMap<String, usize>,
     /// When the cached files were downloaded.
     pub fetched: Option<SystemTime>,
+}
+
+impl Db {
+    /// Exact lookup by ICAO, GPS code or OurAirports ident. Where codes
+    /// collide, the bigger airport wins.
+    pub fn airport_by_code(&self, code: &str) -> Option<&Airport> {
+        let code = code.trim().to_ascii_uppercase();
+        self.by_code.get(&code).and_then(|&i| self.airports.get(i))
+    }
+
+    /// Exact lookup by airline ICAO code, preferring an active airline.
+    pub fn airline_by_icao(&self, icao: &str) -> Option<&Airline> {
+        let icao = icao.trim().to_ascii_uppercase();
+        if icao.is_empty() {
+            return None;
+        }
+        let mut found = None;
+        for a in self.airlines.iter().filter(|a| a.icao == icao) {
+            if a.active {
+                return Some(a);
+            }
+            found.get_or_insert(a);
+        }
+        found
+    }
+
+    pub fn runways_at(&self, airport: &Airport) -> Option<&[RunwayEnd]> {
+        self.runways
+            .as_ref()?
+            .get(&airport.ident)
+            .map(Vec::as_slice)
+    }
+
+    fn index(&mut self) {
+        let mut by_code: HashMap<String, usize> = HashMap::new();
+        for (i, a) in self.airports.iter().enumerate() {
+            for code in [&a.icao, &a.gps, &a.ident] {
+                if code.is_empty() {
+                    continue;
+                }
+                let better = match by_code.get(code) {
+                    Some(&j) => a.kind < self.airports[j].kind,
+                    None => true,
+                };
+                if better {
+                    by_code.insert(code.clone(), i);
+                }
+            }
+        }
+        self.by_code = by_code;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -193,6 +266,8 @@ pub enum Msg {
     Deleted(Result<(), String>),
     /// Handled by the app: open this airport in the Charts tab.
     Charts(String),
+    /// Handled by the app: put this code into a New flight field.
+    Plan(crate::planner::Field, String),
 }
 
 pub struct State {
@@ -341,8 +416,8 @@ impl State {
                 }
                 Task::none()
             }
-            // The app intercepts this before it gets here.
-            Msg::Charts(_) => Task::none(),
+            // The app intercepts these before they get here.
+            Msg::Charts(_) | Msg::Plan(..) => Task::none(),
         }
     }
 
@@ -505,6 +580,7 @@ async fn download() -> Result<Arc<Db>, String> {
         (AIRPORTS_URL, AIRPORTS_FILE),
         (COUNTRIES_URL, COUNTRIES_FILE),
         (AIRLINES_URL, AIRLINES_FILE),
+        (RUNWAYS_URL, RUNWAYS_FILE),
     ] {
         let bytes = client
             .get(url)
@@ -536,14 +612,104 @@ fn parse_dir(dir: &Path) -> Result<Db, String> {
     let countries = parse_countries(&dir.join(COUNTRIES_FILE))?;
     let airports = parse_airports(&dir.join(AIRPORTS_FILE), &countries)?;
     let airlines = parse_airlines(&dir.join(AIRLINES_FILE))?;
+    let runways_path = dir.join(RUNWAYS_FILE);
+    let runways = if runways_path.is_file() {
+        Some(parse_runways(&runways_path)?)
+    } else {
+        None
+    };
     let fetched = std::fs::metadata(dir.join(AIRPORTS_FILE))
         .and_then(|m| m.modified())
         .ok();
-    Ok(Db {
+    let mut db = Db {
         airlines,
         airports,
+        runways,
+        by_code: HashMap::new(),
         fetched,
-    })
+    };
+    db.index();
+    Ok(db)
+}
+
+fn is_hard_surface(surface: &str) -> bool {
+    let s = surface.to_ascii_uppercase();
+    ["ASP", "CON", "PEM", "BIT", "TAR", "PAV", "TARMAC", "MAC"]
+        .iter()
+        .any(|k| s.contains(k))
+}
+
+/// Heading from a runway number: "27L" is roughly 270°. Magnetic rather
+/// than true, but close enough to judge the wind when nothing better exists.
+fn heading_from_ident(ident: &str) -> Option<f64> {
+    let digits: String = ident.chars().take_while(char::is_ascii_digit).collect();
+    match digits.parse::<u32>() {
+        Ok(n) if (1..=36).contains(&n) => Some(f64::from(n * 10 % 360)),
+        _ => None,
+    }
+}
+
+fn parse_runways(path: &Path) -> Result<HashMap<String, Vec<RunwayEnd>>, String> {
+    let mut rdr = reader(path, true)?;
+    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
+    let col = |name: &str| {
+        headers
+            .iter()
+            .position(|h| h == name)
+            .ok_or_else(|| format!("runways.csv: no `{name}` column"))
+    };
+    let c_airport = col("airport_ident")?;
+    let c_length = col("length_ft")?;
+    let c_surface = col("surface")?;
+    let c_closed = col("closed")?;
+    let c_le = col("le_ident")?;
+    let c_le_hdg = col("le_heading_degT")?;
+    let c_he = col("he_ident")?;
+    let c_he_hdg = col("he_heading_degT")?;
+
+    let mut out: HashMap<String, Vec<RunwayEnd>> = HashMap::with_capacity(50_000);
+    for record in rdr.records() {
+        let Ok(r) = record else { continue };
+        let get = |i: usize| r.get(i).unwrap_or("").trim();
+        if get(c_closed) == "1" {
+            continue;
+        }
+        let length_ft = get(c_length).parse::<u32>().ok().filter(|&l| l > 0);
+        let surface = get(c_surface).to_string();
+        let hard = is_hard_surface(&surface);
+        let le_hdg = get(c_le_hdg).parse::<f64>().ok();
+        let he_hdg = get(c_he_hdg).parse::<f64>().ok();
+        let ends = [
+            (
+                get(c_le),
+                le_hdg.or_else(|| he_hdg.map(|h| (h + 180.0) % 360.0)),
+            ),
+            (
+                get(c_he),
+                he_hdg.or_else(|| le_hdg.map(|h| (h + 180.0) % 360.0)),
+            ),
+        ];
+        for (ident, heading) in ends {
+            let ident = ident.to_ascii_uppercase();
+            // Helipads ("H1") and lettered strips ("N") have no runway number.
+            if !ident.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let Some(heading) = heading.or_else(|| heading_from_ident(&ident)) else {
+                continue;
+            };
+            out.entry(get(c_airport).to_ascii_uppercase())
+                .or_default()
+                .push(RunwayEnd {
+                    ident,
+                    heading,
+                    length_ft,
+                    surface: surface.clone(),
+                    hard,
+                });
+        }
+    }
+    Ok(out)
 }
 
 fn reader(path: &Path, headers: bool) -> Result<csv::Reader<std::fs::File>, String> {

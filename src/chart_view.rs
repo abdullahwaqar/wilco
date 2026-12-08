@@ -96,7 +96,7 @@ fn connect_card(state: &State) -> Element<'_, Msg> {
 
     let fields = column![
         column![
-            eyebrow("client id"),
+            eyebrow("Client ID"),
             text_input("paste your ChartFox client ID", &state.client_id)
                 .on_input(Msg::ClientId)
                 .padding(style::pad(8.0, 10.0))
@@ -110,7 +110,6 @@ fn connect_card(state: &State) -> Element<'_, Msg> {
                 .on_input(Msg::RedirectPort)
                 .padding(style::pad(8.0, 10.0))
                 .size(size::BODY)
-                .font(style::NUMERIC)
                 .width(Length::Fixed(96.0))
                 .style(style::input),
             text(format!(
@@ -175,7 +174,6 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
             .on_submit_maybe(can_search.then_some(Msg::Search))
             .padding(style::pad(8.0, 10.0))
             .size(size::LABEL)
-            .font(style::MONO)
             .width(Length::Fill)
             .style(style::input),
         button(
@@ -207,7 +205,7 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
                         } else {
                             style::SUBTLE
                         }),
-                        text(icao.clone()).size(size::SMALL).font(style::MONO),
+                        text(icao.clone()).size(size::SMALL),
                     ]
                     .spacing(5)
                     .align_y(Vertical::Center),
@@ -251,13 +249,9 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
         if state.filter.category.is_none() {
             group = group.push(
                 container(
-                    text(format!(
-                        "{} · {}",
-                        category.label().to_uppercase(),
-                        entries.len()
-                    ))
-                    .size(size::CAPTION)
-                    .color(style::category(category)),
+                    text(format!("{} · {}", category.label(), entries.len()))
+                        .size(size::CAPTION)
+                        .color(style::category(category)),
                 )
                 .padding(iced::Padding {
                     bottom: 4.0,
@@ -433,7 +427,7 @@ fn xplane_section(state: &State) -> Element<'_, Msg> {
 
     let mut stack = column![
         row![
-            eyebrow("x-plane position"),
+            eyebrow("X-Plane position"),
             Space::new(Length::Fill, Length::Shrink),
             lamp(colour),
             text(status).size(size::SMALL).color(colour),
@@ -451,13 +445,11 @@ fn xplane_section(state: &State) -> Element<'_, Msg> {
     let host = text_input(crate::xplane::DEFAULT_HOST, &state.xp_host)
         .padding(style::pad(6.0, 8.0))
         .size(size::SMALL)
-        .font(style::NUMERIC)
         .width(Length::Fill)
         .style(style::input);
     let port = text_input("49000", &state.xp_port)
         .padding(style::pad(6.0, 8.0))
         .size(size::SMALL)
-        .font(style::NUMERIC)
         .width(Length::Fixed(72.0))
         .style(style::input);
     // Address changes only take while the feed is off, so a half-typed IP
@@ -766,8 +758,8 @@ fn geo_badge() -> Element<'static, Msg> {
 }
 
 fn eyebrow(label: &str) -> Element<'static, Msg> {
-    text(label.to_uppercase())
-        .size(size::CAPTION)
+    text(style::sentence_case(label))
+        .size(size::SMALL)
         .color(style::SUBTLE)
         .into()
 }

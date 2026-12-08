@@ -41,9 +41,6 @@ pub const OWNSHIP: Color = rgb!(0xd0, 0x34, 0x9c);
 /// *generic* sans-serif, which each OS resolves to its own font, and some of
 /// those have no arrow glyph (the tofu boxes in route names and the log).
 pub const UI: Font = Font::with_name("Fira Sans");
-/// Codes and identifiers (ICAO, callsign, route). Kept on the UI face on
-/// purpose: it reads as a label, not as data that ticks.
-pub const MONO: Font = UI;
 /// Values that change while you watch (live position, speed, progress,
 /// log timestamps). A true monospace keeps every digit one width so the
 /// readout does not shimmy as it updates.
@@ -71,6 +68,15 @@ pub fn ink(ink: crate::annotate::Ink) -> Color {
         Ink::Blue => rgb!(0x1f, 0x6f, 0xe0),
         Ink::Orange => rgb!(0xd0, 0x6a, 0x00),
         Ink::Red => rgb!(0xd9, 0x30, 0x30),
+    }
+}
+
+/// Capitalize interface labels while preserving acronyms and proper names.
+pub fn sentence_case(label: &str) -> String {
+    let mut chars = label.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 
