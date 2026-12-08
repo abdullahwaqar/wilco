@@ -914,8 +914,10 @@ pub async fn load_chart(
         .map_err(|e| e.to_string())?
         .to_vec();
 
-    let page = georefs.first().map(|g| g.page).unwrap_or(0);
-    let (width, height, rgba) = tokio::task::spawn_blocking(move || rasterize(bytes, page))
+    // ChartFox numbers georef pages from 1 (a single-page chart says page 1).
+    let page = georefs.first().map(|g| g.page).unwrap_or(1);
+    let index = page.saturating_sub(1);
+    let (width, height, rgba) = tokio::task::spawn_blocking(move || rasterize(bytes, index))
         .await
         .map_err(|e| e.to_string())??;
 
