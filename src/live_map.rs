@@ -1,6 +1,7 @@
 //! State for the Map tab: a slippy map (via `map_iced`) with the X-Plane
 //! aircraft, the track it has flown, the SimBrief route with its fixes, and
-//! radio navaids around both.
+//! radio navaids around both, and live VATSIM traffic and ATC (see
+//! `traffic`).
 //!
 //! The map system is booted the first time the tab is opened, so people who
 //! never look at it never touch a tile server or the tile cache. Fixes and
@@ -27,8 +28,11 @@ use map_iced::gui_system::tile_cache_construction::{
 use map_iced::gui_system::LatitudeLongitude;
 
 use crate::chart_overlay::{self, Corners};
+use crate::lookup;
 use crate::navaids::{self, Navaid};
 use crate::style;
+use crate::traffic::{self, Layer};
+use crate::vatsim::{self, Traffic};
 use crate::xplane::Fix;
 
 /// Tile servers ask for a user agent that names the application and a way to
@@ -137,7 +141,7 @@ impl MapStyle {
     }
 
     /// An always-visible label in `colour`, outlined to read on this style.
-    fn label(self, text: &str, colour: Color) -> WaypointLabel {
+    pub(crate) fn label(self, text: &str, colour: Color) -> WaypointLabel {
         let halo = if self.is_dark() {
             Color::from_rgba(0.0, 0.0, 0.0, 0.75)
         } else {
@@ -237,6 +241,17 @@ pub enum Msg {
     RemoveChart(String),
     FocusChart(String),
     ChartOpacity(f32),
+    ShowVatsim(bool),
+    /// Time for a fresh VATSIM feed.
+    VatsimRefresh,
+    VatsimLoaded(Result<Arc<Traffic>, String>),
+    /// Move the VATSIM aircraft on to where they should be by now.
+    VatsimTick,
+    /// Open the info panel on something (from a list in the panel).
+    Select(traffic::Selection),
+    CloseInfo,
+    /// Fly the map to what the info panel shows.
+    FocusSelection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -285,10 +300,12 @@ pub struct State {
 
     charts: Vec<ChartOnMap>,
     pub chart_opacity: f32,
+
+    pub traffic: Layer,
 }
 
 impl State {
-    pub fn new(style: MapStyle, show_fixes: bool, show_navaids: bool) -> Self {
+    pub fn new(style: MapStyle, show_fixes: bool, show_navaids: bool, show_vatsim: bool) -> Self {
         Self {
             map: None,
             widget: 0,
@@ -317,6 +334,7 @@ impl State {
             navaid_count: 0,
             charts: Vec::new(),
             chart_opacity: CHART_OPACITY,
+            traffic: Layer::new(show_vatsim),
         }
     }
 
@@ -336,10 +354,39 @@ impl State {
     /// Called when the tab is shown. Boots the map on first use; the
     /// returned task feeds tile downloads back as messages.
     pub fn shown(&mut self) -> Task<Msg> {
+        let vatsim = self.fetch_vatsim(false);
         if self.map.is_some() || self.error.is_some() {
-            return Task::none();
+            return vatsim;
         }
-        Task::batch([self.boot(), self.ensure_navaids()])
+        Task::batch([self.boot(), self.ensure_navaids(), vatsim])
+    }
+
+    /// Whether the VATSIM feed should be polled right now.
+    pub fn wants_vatsim(&self) -> bool {
+        self.traffic.on && self.map.is_some()
+    }
+
+    /// The code lookup database arrived (or went away). Staffed airports and
+    /// flight phases are worked out with it.
+    pub fn set_airports(&mut self, db: Option<Arc<lookup::Db>>) {
+        if self.traffic.set_airports(db) {
+            self.sync_traffic();
+        }
+    }
+
+    fn fetch_vatsim(&mut self, force: bool) -> Task<Msg> {
+        if self.traffic.start_fetch(force) {
+            Task::perform(vatsim::fetch(), Msg::VatsimLoaded)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn sync_traffic(&mut self) {
+        let own = self.fix.map(|f| (f.lat, f.lon));
+        if let Some(map) = self.map.as_mut() {
+            self.traffic.sync(map, self.style, own);
+        }
     }
 
     fn boot(&mut self) -> Task<Msg> {
@@ -358,12 +405,14 @@ impl State {
                 self.fix_keys.clear();
                 self.navaid_keys.clear();
                 self.navaid_anchor = None;
+                self.traffic.forget_keys();
 
                 self.sync_route();
                 self.sync_track();
                 self.sync_fixes();
                 self.sync_navaids(true);
                 self.sync_charts();
+                self.sync_traffic();
                 if let Some(fix) = self.fix {
                     self.place_aircraft(fix);
                 }
@@ -406,8 +455,14 @@ impl State {
                 let Some(map) = self.map.as_mut() else {
                     return Task::none();
                 };
-                if let Some(MapEvent::Error(text)) = map.process_message(*message) {
-                    self.error = Some(text);
+                match map.process_message(*message) {
+                    Some(MapEvent::Error(text)) => self.error = Some(text),
+                    Some(MapEvent::AnnotationSelected { key, .. })
+                        if self.traffic.select_key(key) =>
+                    {
+                        self.sync_traffic();
+                    }
+                    _ => {}
                 }
             }
             Msg::Follow(on) => {
@@ -463,6 +518,45 @@ impl State {
             Msg::ChartOpacity(opacity) => {
                 self.chart_opacity = opacity.clamp(0.1, 1.0);
                 self.sync_charts();
+            }
+            Msg::ShowVatsim(on) => {
+                self.traffic.on = on;
+                self.traffic.error = None;
+                if !on {
+                    self.traffic.selection = None;
+                }
+                self.sync_traffic();
+                return self.fetch_vatsim(false);
+            }
+            Msg::VatsimRefresh => return self.fetch_vatsim(true),
+            Msg::VatsimLoaded(result) => {
+                self.traffic.loaded(result);
+                self.sync_traffic();
+            }
+            Msg::VatsimTick => {
+                if let Some(map) = self.map.as_mut() {
+                    self.traffic.tick(map);
+                }
+            }
+            Msg::Select(selection) => {
+                self.traffic.selection = Some(selection);
+                self.sync_traffic();
+                if matches!(self.traffic.selection, Some(traffic::Selection::Pilot(_))) {
+                    return self.update(Msg::FocusSelection);
+                }
+            }
+            Msg::CloseInfo => {
+                self.traffic.selection = None;
+                self.sync_traffic();
+            }
+            Msg::FocusSelection => {
+                // Looking at someone else means not being dragged back to the aircraft.
+                if let Some(target) = self.traffic.focus_target() {
+                    self.follow = false;
+                    if let Some(map) = self.map.as_mut() {
+                        map.animate_to(self.widget, target);
+                    }
+                }
             }
             Msg::NavaidsLoaded(result) => {
                 self.navaids_loading = false;
@@ -606,6 +700,7 @@ impl State {
     #[cfg(debug_assertions)]
     pub fn demo(&mut self) {
         self.show_navaids = true;
+        self.traffic.on = true;
         let point = |ident: &str, lat, lon| RoutePoint {
             ident: ident.to_string(),
             lat,
@@ -1083,6 +1178,32 @@ pub fn aircraft_png(heading: f64) -> Vec<u8> {
         })
         .collect();
     polygon_png(&poly, 0.5, style::OWNSHIP, HALO, 1.6)
+}
+
+/// The aircraft silhouette rotated to `heading`, `size` across the bitmap
+/// (0.85 is the ownship), for the VATSIM layer.
+pub(crate) fn aircraft_shape_png(
+    heading: f64,
+    size: f64,
+    fill: Color,
+    rim: Color,
+    rim_px: f64,
+) -> Vec<u8> {
+    let (s, c) = heading.to_radians().sin_cos();
+    let k = size * 2.0 / 18.2;
+    let poly: Vec<(f64, f64)> = AIRCRAFT
+        .iter()
+        .map(|&(x, y)| {
+            let (dx, dy) = ((x - 12.0) * k, (y - 11.0) * k);
+            (dx * c - dy * s, dx * s + dy * c)
+        })
+        .collect();
+    polygon_png(&poly, 0.5, fill, rim, rim_px)
+}
+
+/// A square badge, for staffed airports.
+pub(crate) fn square_png(size: f64, fill: Color, rim: Color) -> Vec<u8> {
+    polygon_png(&regular(4, 45.0), size, fill, rim, 1.1)
 }
 
 /// Rasterises `unit` (coordinates in −1..1, y down) scaled by `size` (1.0
