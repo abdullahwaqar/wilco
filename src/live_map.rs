@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use iced::widget::image::Handle;
 use iced::{Color, Task};
@@ -60,6 +61,15 @@ const SYMBOL_PX: u32 = 48;
 
 /// Radius shown around the aircraft when centring on it.
 const AROUND_AIRCRAFT_M: f64 = 15_000.0;
+
+/// While following, the view stays put until the aircraft comes within this
+/// share of the view's width or height of an edge...
+const FOLLOW_EDGE: f64 = 0.15;
+/// ...then moves so the aircraft sits this share of the view behind the
+/// centre, with the room ahead of it.
+const FOLLOW_LEAD: f64 = 0.25;
+/// A re-centring under way is left alone this long before another may start.
+const FOLLOW_SETTLE: Duration = Duration::from_millis(1500);
 
 /// Navaids are shown within this many NM of the route...
 const NAVAID_CORRIDOR_NM: f64 = 40.0;
@@ -272,6 +282,8 @@ pub struct State {
     symbols: HashMap<SymbolId, Bytes>,
 
     pub follow: bool,
+    /// When the view last moved to keep up with the aircraft.
+    recentred: Option<Instant>,
     pub fix: Option<Fix>,
     aircraft: Option<WaypointKey>,
     heading_bucket: Option<u16>,
@@ -314,6 +326,7 @@ impl State {
             error: None,
             symbols: HashMap::new(),
             follow: true,
+            recentred: None,
             fix: None,
             aircraft: None,
             heading_bucket: None,
@@ -457,6 +470,8 @@ impl State {
                 };
                 match map.process_message(*message) {
                     Some(MapEvent::Error(text)) => self.error = Some(text),
+                    // Dragging the map means looking somewhere else.
+                    Some(MapEvent::UserPanned { .. }) => self.follow = false,
                     Some(MapEvent::AnnotationSelected { key, .. })
                         if self.traffic.select_key(key) =>
                     {
@@ -737,7 +752,11 @@ impl State {
         }
         self.place_aircraft(fix);
         if self.follow {
-            self.focus_aircraft(first);
+            if first {
+                self.focus_aircraft(true);
+            } else {
+                self.keep_aircraft_in_view(fix);
+            }
         }
         self.sync_navaids(false);
     }
@@ -799,6 +818,30 @@ impl State {
             // A bare position keeps whatever zoom the user picked.
             map.jump_to(self.widget, at);
         }
+    }
+
+    /// Following: leaves the view alone while the aircraft is well inside
+    /// it, and moves it on once the aircraft nears an edge.
+    fn keep_aircraft_in_view(&mut self, fix: Fix) {
+        if self.recentred.is_some_and(|t| t.elapsed() < FOLLOW_SETTLE) {
+            return;
+        }
+        let Some(map) = self.map.as_mut() else {
+            return;
+        };
+        let at = LatitudeLongitude::new(fix.lat, fix.lon);
+        let Some((x, y)) = map.view_share(self.widget, at) else {
+            // Not laid out yet: nothing to measure against.
+            map.jump_to(self.widget, at);
+            return;
+        };
+        let inside = |share: f64| (FOLLOW_EDGE..=1.0 - FOLLOW_EDGE).contains(&share);
+        if inside(x) && inside(y) {
+            return;
+        }
+        let centre = lead_centre(map, self.widget, fix).unwrap_or(at);
+        self.recentred = Some(Instant::now());
+        map.animate_to(self.widget, centre);
     }
 
     fn focus_route(&mut self) {
@@ -1097,6 +1140,26 @@ fn sync_path(
         }
         None => *key = paths.add_path(points.to_vec(), colour, description).ok(),
     }
+}
+
+/// The centre that puts the aircraft `FOLLOW_LEAD` of the view behind it,
+/// measured from the current view. Over the span of one view Mercator is
+/// close enough to linear for this.
+fn lead_centre(map: &MapWidgetSystem, widget: u32, fix: Fix) -> Option<LatitudeLongitude> {
+    let share = |lat: f64, lon: f64| map.view_share(widget, LatitudeLongitude::new(lat, lon));
+    let (x0, y0) = share(fix.lat, fix.lon)?;
+    // Shares per degree, from points a small step away.
+    const STEP: f64 = 0.01;
+    let per_lon = (share(fix.lat, fix.lon + STEP)?.0 - x0) / STEP;
+    let per_lat = (share(fix.lat + STEP, fix.lon)?.1 - y0) / STEP;
+    if per_lon == 0.0 || per_lat == 0.0 {
+        return None;
+    }
+    // Screen y grows southwards; a heading of 0 means up.
+    let heading = fix.heading.to_radians();
+    let (dx, dy) = (FOLLOW_LEAD * heading.sin(), -FOLLOW_LEAD * heading.cos());
+    let lat = (fix.lat + dy / per_lat).clamp(-85.0, 85.0);
+    Some(LatitudeLongitude::new(lat, fix.lon + dx / per_lon))
 }
 
 fn route_target(route: &[LatitudeLongitude]) -> Option<FocusTarget> {

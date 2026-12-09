@@ -1,6 +1,6 @@
 [package]
 name = "wilco"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 rust-version = "1.95"
 description = "SimBrief flightplans, ChartFox charts with live position, and Navigraph AIRAC deployment for X-Plane"
@@ -63,4 +63,4 @@ codegen-units = 1
 strip = true
 
 [patch.crates-io]
-map_iced = { git = "https://github.com/abdullahwaqar/map_iced", rev = "b303580dec13041d00e08d3683cc3d48de02fda9" }
+map_iced = { git = "https://github.com/abdullahwaqar/map_iced", rev = "86a9f39cd2d81b4e66137ea2b0ba01754a5c59ff" }

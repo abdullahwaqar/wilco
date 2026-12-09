@@ -161,7 +161,7 @@ Chart data powered by ChartFox. Not for real-world navigation.
 
 A moving map of your flight: your X-Plane aircraft on a world map, the track you've flown behind it, and your SimBrief route.
 
-- Tick **Show my aircraft**. It uses the same X-Plane connection as Charts, so there's nothing extra to set up. **Follow** keeps you centred at whatever zoom you pick.
+- Tick **Show my aircraft**. It uses the same X-Plane connection as Charts, so there's nothing extra to set up. **Follow** keeps you on screen at whatever zoom you pick: the map holds still and only moves on once you near an edge, with the room ahead of you. Dragging the map turns Follow off; tick it again to come back.
 - Load an OFP and the route appears with its fixes labelled. **Route** fits the whole route on screen; **Aircraft** zooms in on you.
 - **Navaids** shows VOR, DME and NDB stations within about 40 NM of your route and 80 NM of your aircraft. Hover one for its frequency and name. The first time, wilco downloads the list (about 1.5 MB) and refreshes it every 30 days.
 - **VATSIM** shows the live network, the way VATSpy does. Every pilot is a small aircraft coloured by what they're doing: grey on the ground, green departing or climbing, blue en route, orange descending or arriving. Airports with ATC online get an amber badge with letters for who is on (**D**elivery, **G**round, **T**ower, A**P**proach, **A**TIS), plus a ring when approach is open.
