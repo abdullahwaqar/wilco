@@ -126,6 +126,8 @@ pub struct Config {
     pub map_route_fixes: bool,
     #[serde(default)]
     pub map_navaids: bool,
+    #[serde(default)]
+    pub map_vatsim: bool,
     #[serde(default, deserialize_with = "loose_graphics")]
     pub graphics: Graphics,
 }
@@ -156,6 +158,7 @@ impl Default for Config {
             map_style: String::new(),
             map_route_fixes: true,
             map_navaids: false,
+            map_vatsim: false,
             graphics: Graphics::default(),
         }
     }

@@ -1,6 +1,6 @@
 # wilco
 
-wilco is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, shows you a readable flight briefing, and puts free ChartFox airport charts on screen, all in one place.
+wilco is a small desktop app for X-Plane pilots that pulls your SimBrief flightplan, installs your Navigraph AIRAC data, shows you a readable flight briefing, puts free ChartFox airport charts on screen, and follows your flight on a moving map with live VATSIM traffic, all in one place.
 
 <p align="center">
   <img src="docs/images/charts-taxi.png" alt="wilco Charts tab: the Heathrow Terminal 5 ground chart from ChartFox, with the X-Plane aircraft taxiing east on Taxiway B at 16 knots and a trail showing the turn off Taxiway C" width="820">
@@ -10,20 +10,28 @@ wilco is a small desktop app for X-Plane pilots that pulls your SimBrief flightp
 
 <table>
   <tr>
-    <td><img src="docs/images/flightplans.png" alt="wilco Flightplans tab with the SimBrief plan loaded and two files downloaded" width="400"></td>
-    <td><img src="docs/images/ofp-briefing.png" alt="wilco OFP Briefing tab showing flight info, route, weights and fuel" width="400"></td>
+    <td><img src="docs/images/map-route.png" alt="wilco Map tab: the OMDB to OTHH route over the Gulf with its fixes labelled, the X-Plane aircraft between TOSNA and RORON with the flown track behind it, and VATSIM traffic around Dubai and Doha" width="400"></td>
+    <td><img src="docs/images/map-pilot.png" alt="wilco Map tab with a VATSIM flight selected: THY760 from Istanbul to Dubai, en route at FL389, with distance flown and to go, ground speed, squawk and filed route in the side panel" width="400"></td>
   </tr>
   <tr>
+    <td align="center"><sub>Map: your route and flown track</sub></td>
+    <td align="center"><sub>Map: click a VATSIM flight</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/new-flight.png" alt="wilco New flight tab: flight number, aircraft, origin and destination, live METAR and suggested runways for both airports" width="400"></td>
+    <td><img src="docs/images/flightplans.png" alt="wilco Flightplans tab with the OMDB to OTHH plan loaded and PDF, FMS and Zibo files downloaded" width="400"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>New flight</sub></td>
     <td align="center"><sub>Flightplans</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/ofp-briefing.png" alt="wilco OFP Briefing tab showing flight info, route, weights and fuel" width="400"></td>
+    <td><img src="docs/images/ofp-profile.png" alt="wilco OFP Document tab, vertical profile page with the climb, cruise and descent drawn from the navlog" width="400"></td>
+  </tr>
+  <tr>
     <td align="center"><sub>OFP Briefing</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/ofp-weather.png" alt="wilco OFP Document tab, weather page with decoded METAR and TAF chips" width="400"></td>
-    <td><img src="docs/images/ofp-runway-analysis.png" alt="wilco OFP Document tab, runway analysis page for takeoff and landing" width="400"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>OFP Document: weather</sub></td>
-    <td align="center"><sub>OFP Document: runway analysis</sub></td>
+    <td align="center"><sub>OFP Document: vertical profile</sub></td>
   </tr>
 </table>
 
@@ -106,6 +114,17 @@ A native, paginated version of the OFP, laid out like the real SimBrief pages in
 5. **Nav log** — every waypoint on the route with the altitude you should be at when you cross it.
 6. **Runway analysis** — the planned runway and configuration for both takeoff and landing (flaps, thrust/flex, V-speeds, limiting weight), plus every runway SimBrief's performance engine evaluated, with length, magnetic course, ILS frequency, and max weight for each.
 
+<table>
+  <tr>
+    <td><img src="docs/images/ofp-weather.png" alt="wilco OFP Document tab, weather page with decoded METAR and TAF chips" width="400"></td>
+    <td><img src="docs/images/ofp-runway-analysis.png" alt="wilco OFP Document tab, runway analysis page for takeoff and landing" width="400"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Weather</sub></td>
+    <td align="center"><sub>Runway analysis</sub></td>
+  </tr>
+</table>
+
 ### Charts
 
 Airport charts from [ChartFox](https://chartfox.org), the free community chart index, with your X-Plane aircraft drawn live on any chart ChartFox has georeferenced. Good for taxi: zoom into the ground chart, turn on **Follow**, and the chart keeps you centred as you roll, leaving a trail behind you.
@@ -145,8 +164,24 @@ A moving map of your flight: your X-Plane aircraft on a world map, the track you
 - Tick **Show my aircraft**. It uses the same X-Plane connection as Charts, so there's nothing extra to set up. **Follow** keeps you centred at whatever zoom you pick.
 - Load an OFP and the route appears with its fixes labelled. **Route** fits the whole route on screen; **Aircraft** zooms in on you.
 - **Navaids** shows VOR, DME and NDB stations within about 40 NM of your route and 80 NM of your aircraft. Hover one for its frequency and name. The first time, wilco downloads the list (about 1.5 MB) and refreshes it every 30 days.
+- **VATSIM** shows the live network, the way VATSpy does. Every pilot is a small aircraft coloured by what they're doing: grey on the ground, green departing or climbing, blue en route, orange descending or arriving. Airports with ATC online get an amber badge with letters for who is on (**D**elivery, **G**round, **T**ower, A**P**proach, **A**TIS), plus a ring when approach is open.
+  - **Click an aircraft** for its flight: phase, where from and to, distance flown and to go with time left, altitude against the filed cruise, vertical speed, squawk and route. The flown and remaining legs are drawn on the map.
+  - **Click an airport badge** for each controller's frequency, name and rating, the controller info or ATIS text, and the departures and arrivals there. Click a flight in those lists to jump to it.
+  - **Centre** next to the counts lists the area controllers online.
+  - Traffic refreshes every 15 seconds (as often as VATSIM updates it), and aircraft keep moving along their heading in between. It only runs while the Map tab is open. Airports and flight phases need the [Code lookup](#code-lookup) database, so download that once. Data is from the public [VATSIM data feed](https://data.vatsim.net/v3/vatsim-data.json).
 - **Style** switches the map between Dark, Light, Voyager, Topographic and Standard OpenStreetMap.
 - **Chart overlays**: open a georeferenced chart in Charts (an airport, taxi or approach chart) and press **On map**. The chart is laid over the map in place, with its paper made see-through and its ink lightened on dark styles. Up to four charts can be shown at once. Click a chart's name on the Map tab to zoom to it, × to remove it, and use the slider to set how see-through they are.
+
+<table>
+  <tr>
+    <td><img src="docs/images/map-airport.png" alt="wilco Map tab over Germany with approach rings at Frankfurt, Münster/Osnabrück and Luxembourg; the Frankfurt panel lists the ATIS text, one departure and ten arrivals with their phase and distance" width="400"></td>
+    <td><img src="docs/images/map-vatsim.png" alt="wilco Map tab zoomed out over Europe, Africa and Asia showing the whole VATSIM network: hundreds of aircraft coloured by phase and amber badges at staffed airports" width="400"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Click an airport: ATC, ATIS, departures and arrivals</sub></td>
+    <td align="center"><sub>The whole network at a glance</sub></td>
+  </tr>
+</table>
 
 Drag with the left or middle mouse button to pan. Scroll or use the touchpad to zoom. Map tiles are saved on your computer as you browse.
 
@@ -164,6 +199,10 @@ Find any airline's or airport's codes without leaving the sim. Open **Utilities 
 Use **Set as airline**, **Set as departure**, **Set as arrival**, or **Set as alternate** to fill that field in your New flight draft while staying in Code lookup. Open **New flight** when you're ready to continue. Use **Find codes** on New flight to return to Code lookup with your search intact. Results also offer copy buttons, and airport results link to Charts, Wikipedia and the airport website when available.
 
 The first time, click **Download codes** (about 17 MB, including runway data for runway suggestions). If you downloaded the codes before runway data was added, click **Update codes** once to get it. The lists are saved on your computer and work offline after that. **Update codes** fetches fresh copies, and **Delete codes** removes them. They live in your cache folder: `~/.cache/wilco/codes` on Linux, `%LOCALAPPDATA%\wilco\codes` on Windows, `~/Library/Caches/wilco/codes` on macOS.
+
+<p align="center">
+  <img src="docs/images/code-lookup.png" alt="wilco Code lookup: searching doha finds Hamad International (OTHH/DOH) with buttons to set it as departure, arrival or alternate, and links to Charts, Wikipedia and the website" width="820">
+</p>
 
 Airport and runway data comes from [OurAirports](https://ourairports.com) (public domain) and airline data from [OpenFlights](https://openflights.org/data) (ODbL). OpenFlights is no longer actively updated, so very new or renamed airlines may be missing.
 

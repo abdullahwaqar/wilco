@@ -491,6 +491,7 @@ impl Wilco {
                 crate::live_map::MapStyle::from_key(&config.map_style),
                 config.map_route_fixes,
                 config.map_navaids,
+                config.map_vatsim,
             ),
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
@@ -602,7 +603,18 @@ impl Wilco {
         } else {
             Subscription::none()
         };
-        Subscription::batch([poll, position, watch])
+        // VATSIM traffic only refreshes while someone is looking at it.
+        let vatsim = if self.tab == Tab::Map && self.live_map.wants_vatsim() {
+            Subscription::batch([
+                iced::time::every(crate::vatsim::REFRESH)
+                    .map(|_| Message::Map(crate::live_map::Msg::VatsimRefresh)),
+                iced::time::every(crate::vatsim::TICK)
+                    .map(|_| Message::Map(crate::live_map::Msg::VatsimTick)),
+            ])
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([poll, position, watch, vatsim])
     }
 
     /// Quick picks for the Charts tab: the loaded briefing's airports, or
@@ -820,6 +832,7 @@ impl Wilco {
             map_style: self.live_map.style.key().to_string(),
             map_route_fixes: self.live_map.show_fixes,
             map_navaids: self.live_map.show_navaids,
+            map_vatsim: self.live_map.traffic.on,
             graphics: self.graphics,
         }
     }
@@ -877,7 +890,18 @@ impl Wilco {
                             .update(crate::lookup::Msg::Shown)
                             .map(Message::Lookup)
                     }
-                    Tab::Map => self.live_map.shown().map(Message::Map),
+                    Tab::Map => {
+                        // Staffed airports are placed with the code database.
+                        let codes = if self.live_map.traffic.on {
+                            self.lookup
+                                .update(crate::lookup::Msg::Shown)
+                                .map(Message::Lookup)
+                        } else {
+                            Task::none()
+                        };
+                        self.live_map.set_airports(self.lookup.db.clone());
+                        Task::batch([self.live_map.shown().map(Message::Map), codes])
+                    }
                     Tab::Utility(Utility::Codes) => {
                         self.utilities_open = true;
                         self.lookup
@@ -925,6 +949,8 @@ impl Wilco {
                     _ => None,
                 };
                 let mut tasks = vec![self.lookup.update(msg).map(Message::Lookup)];
+                // The map places staffed VATSIM airports with these codes.
+                self.live_map.set_airports(self.lookup.db.clone());
                 if let Some((kind, line)) = note {
                     tasks.push(self.log(kind, line));
                 }
@@ -1683,8 +1709,11 @@ impl Wilco {
 
             Message::Map(msg) => {
                 use crate::live_map::Msg;
-                let persist =
-                    matches!(msg, Msg::Style(_) | Msg::ShowFixes(_) | Msg::ShowNavaids(_));
+                let persist = matches!(
+                    msg,
+                    Msg::Style(_) | Msg::ShowFixes(_) | Msg::ShowNavaids(_) | Msg::ShowVatsim(_)
+                );
+                let wants_codes = matches!(msg, Msg::ShowVatsim(true));
                 let note = match &msg {
                     Msg::NavaidsLoaded(Ok(list)) => Some((
                         LogKind::Data,
@@ -1694,6 +1723,13 @@ impl Wilco {
                     _ => None,
                 };
                 let mut tasks = vec![self.live_map.update(msg).map(Message::Map)];
+                if wants_codes {
+                    tasks.push(
+                        self.lookup
+                            .update(crate::lookup::Msg::Shown)
+                            .map(Message::Lookup),
+                    );
+                }
                 if let Some((kind, line)) = note {
                     tasks.push(self.log(kind, line));
                 }

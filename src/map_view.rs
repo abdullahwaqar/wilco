@@ -9,6 +9,7 @@ use crate::app::Message;
 use crate::charts::{self, Link};
 use crate::live_map::{self, MapStyle, Msg, State};
 use crate::style::{self, size};
+use crate::traffic::{self, Selection};
 
 pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message> {
     let (status, colour) = match &feed.link {
@@ -89,17 +90,30 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
             .text_size(size::BODY)
             .style(style::toggle),
         navaid_status,
+        checkbox(state.traffic.on)
+            .label("VATSIM")
+            .on_toggle(|on| Message::Map(Msg::ShowVatsim(on)))
+            .size(16)
+            .text_size(size::BODY)
+            .style(style::toggle),
+        vatsim_status(state),
     ]
     .spacing(12)
     .align_y(Vertical::Center);
 
     let body: Element<'a, Message> = match (state.map(), &state.error) {
         // Left-drag pans as well as map_iced's own middle-drag.
-        (Some((map, id, generation)), _) => crate::drag_pan::left_drag_pan(
-            map.canvas(id)
-                .map(move |command| Message::Map(Msg::Map(generation, Box::new(command.into())))),
-        )
-        .into(),
+        (Some((map, id, generation)), _) => {
+            let canvas: Element<'a, Message> =
+                crate::drag_pan::left_drag_pan(map.canvas(id).map(move |command| {
+                    Message::Map(Msg::Map(generation, Box::new(command.into())))
+                }))
+                .into();
+            match crate::traffic_view::panel(&state.traffic) {
+                Some(panel) => row![canvas, panel].into(),
+                None => canvas,
+            }
+        }
         (None, Some(error)) => centred(text(error.as_str()).size(size::BODY).color(style::RED)),
         (None, None) => centred(text("Starting map…").size(size::BODY).color(style::SUBTLE)),
     };
@@ -129,6 +143,18 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
     }
     if state.has_track() {
         legend = legend.push(key(live_map::TRACK_COLOUR, "Flown".to_string()));
+    }
+    if state.traffic.on {
+        use crate::vatsim::Group;
+        for (group, label) in [
+            (Group::Ground, "Ground"),
+            (Group::Departing, "Departing"),
+            (Group::EnRoute, "En route"),
+            (Group::Arriving, "Arriving"),
+        ] {
+            legend = legend.push(key(traffic::group_colour(group), label.to_string()));
+        }
+        legend = legend.push(key(traffic::ATC_COLOUR, "ATC".to_string()));
     }
 
     let footer = row![
@@ -295,4 +321,39 @@ fn charts_row(state: &State) -> Option<Element<'_, Message>> {
         .align_y(Vertical::Center)
         .into(),
     )
+}
+
+/// What the VATSIM layer is showing, or why it isn't.
+fn vatsim_status(state: &State) -> Element<'_, Message> {
+    let layer = &state.traffic;
+    if !layer.on {
+        return Space::new()
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .into();
+    }
+    if let Some(e) = &layer.error {
+        return caption(e, style::RED);
+    }
+    let s = layer.summary;
+    if layer.feed().is_none() {
+        return caption("Loading VATSIM…", style::SUBTLE);
+    }
+    let mut line = format!("{} pilots · {} airports with ATC", s.pilots, s.airports);
+    if s.unplaced > 0 && s.airports == 0 {
+        // Nothing could be placed: almost certainly no code database.
+        line.push_str(" · download codes in Code lookup to place ATC");
+    }
+    let mut out = row![caption(&line, style::SUBTLE)]
+        .spacing(8)
+        .align_y(Vertical::Center);
+    if s.area > 0 {
+        out = out.push(
+            button(text(format!("{} centre", s.area)).size(size::CAPTION))
+                .style(style::chip(layer.selection == Some(Selection::Centres)))
+                .padding(style::pad(2.0, 8.0))
+                .on_press(Message::Map(Msg::Select(Selection::Centres))),
+        );
+    }
+    out.into()
 }

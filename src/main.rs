@@ -23,6 +23,9 @@ mod planner;
 mod planner_view;
 mod simbrief;
 mod style;
+mod traffic;
+mod traffic_view;
+mod vatsim;
 mod views;
 mod xplane;
 
