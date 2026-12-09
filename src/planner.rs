@@ -22,8 +22,8 @@ use crate::lookup::{Db, RunwayEnd};
 use crate::ofp::Wind;
 
 const DISPATCH_URL: &str = "https://dispatch.simbrief.com/options/custom";
-const METAR_URL: &str = "https://aviationweather.gov/api/data/metar";
-const VATSIM_DATA_URL: &str = "https://data.vatsim.net/v3/vatsim-data.json";
+pub(crate) const METAR_URL: &str = "https://aviationweather.gov/api/data/metar";
+pub(crate) const VATSIM_DATA_URL: &str = "https://data.vatsim.net/v3/vatsim-data.json";
 
 /// How often to ask SimBrief whether the new OFP exists yet.
 pub const WATCH_INTERVAL: Duration = Duration::from_secs(10);
@@ -133,12 +133,15 @@ impl Form {
 #[derive(Debug, Clone)]
 pub struct Atis {
     pub callsign: String,
+    pub frequency: Option<String>,
     pub code: Option<String>,
     pub text: String,
     /// Runway numbers named for departure and arrival, normalised with
     /// leading zeros stripped ("3", "27L").
     pub dep: Vec<String>,
     pub arr: Vec<String>,
+    /// When the controller last changed it.
+    pub updated: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -473,7 +476,7 @@ pub fn dispatch_url(form: &Form) -> Result<String, String> {
 
 // --- Weather ----------------------------------------------------------------
 
-fn client() -> Result<reqwest::Client, String> {
+pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("wilco/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(20))
@@ -541,7 +544,7 @@ async fn fetch_weather(codes: Vec<String>) -> Result<WxReport, String> {
 
 /// aviationweather.gov's raw format: one report per line, each starting
 /// with "METAR" or "SPECI" (sometimes omitted) and then the station.
-fn parse_metars(body: &str) -> HashMap<String, String> {
+pub(crate) fn parse_metars(body: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for line in body.lines() {
         let line = line.trim();
@@ -562,7 +565,7 @@ fn parse_metars(body: &str) -> HashMap<String, String> {
     out
 }
 
-fn parse_atis_feed(feed: &Value) -> Vec<Atis> {
+pub(crate) fn parse_atis_feed(feed: &Value) -> Vec<Atis> {
     let Some(list) = feed.get("atis").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -584,12 +587,24 @@ fn parse_atis_feed(feed: &Value) -> Vec<Atis> {
                 .filter(|c| !c.is_empty())
                 .map(str::to_string);
             let (dep, arr) = atis_runways(&callsign, &text);
+            let updated = entry
+                .get("last_updated")
+                .and_then(Value::as_str)
+                .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+                .map(|t| t.with_timezone(&chrono::Utc));
+            let frequency = entry
+                .get("frequency")
+                .and_then(Value::as_str)
+                .filter(|f| !f.is_empty() && *f != "199.998")
+                .map(str::to_string);
             Some(Atis {
                 callsign,
+                frequency,
                 code,
                 text,
                 dep,
                 arr,
+                updated,
             })
         })
         .collect()
@@ -747,7 +762,7 @@ pub enum Basis {
 
 /// Whether the ATIS list names this runway end. "RWYS 24 AND 25" at an
 /// airport with only 24L/24R and 25L/25R means all four.
-fn atis_names(atis: &[String], ends: &[RunwayEnd], ident: &str) -> bool {
+pub(crate) fn atis_names(atis: &[String], ends: &[RunwayEnd], ident: &str) -> bool {
     let n = normalise_runway(ident);
     if atis.contains(&n) {
         return true;

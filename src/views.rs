@@ -179,6 +179,15 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
                     .map(Message::Charts)
             }
             Tab::Map => crate::map_view::tab(&app.live_map, &app.charts),
+            Tab::Utility(Utility::Atis) => crate::atis_view::tab(
+                &app.atis,
+                crate::atis_view::Ctx {
+                    picks: app.chart_airports(),
+                    db: app.lookup.db.as_deref(),
+                    briefing: app.briefing.as_ref(),
+                },
+            )
+            .map(Message::Atis),
             Tab::Utility(Utility::Codes) => {
                 crate::lookup_view::tab(&app.lookup).map(Message::Lookup)
             }
