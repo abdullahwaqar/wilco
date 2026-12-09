@@ -189,6 +189,21 @@ Maps © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, w
 
 ## Utilities
 
+### ATIS & weather
+
+The weather in your OFP is frozen at dispatch, hours old by the time you start your descent. Open **Utilities → ATIS & weather** for the latest before you land. It opens on your arrival; click **DEP**, **ARR** or **ALTN** to switch airports, or type any ICAO code and press Enter.
+
+- **ATIS**: the live VATSIM ATIS, with its information letter, frequency and the runways it names. Split airports show the arrival and departure ATIS separately. When the letter changes, the tile turns amber (**NEW · was K**) and you get a desktop notification.
+- **Conditions at a glance**: flight category, wind, gusts, visibility, ceiling, weather in plain words ("Heavy thunderstorm with rain", "Freezing fog"), temperature and dewpoint, and QNH. Hazards show in amber or red.
+- **METAR and TAF**, each with its age. If the airport is in your OFP, the page tells you whether the weather has changed since the OFP was made.
+- **Windsock**: a compass rose, true north up, with the airport's runways, an arrow showing where the wind comes from, and a windsock streaming downwind. Like a real one, it fills one band per 3 kt and is fully out from 15 kt. A dashed outline shows the gusts and an amber arc shows variable wind. Below it, every runway's head- or tailwind and crosswind, gusts included, with the ATIS and OFP runways marked.
+
+**Refresh** fetches it all again, and **Auto-refresh** does that every minute while the page is open. Runways and airport names need the [Code lookup](#code-lookup) database. Weather is from [aviationweather.gov](https://aviationweather.gov) and ATIS from the public [VATSIM data feed](https://data.vatsim.net/v3/vatsim-data.json). Wind and runway headings are true; a spoken ATIS gives magnetic wind. Not for real-world navigation.
+
+<p align="center">
+  <img src="docs/images/atis-weather.png" alt="wilco ATIS & weather for Denver: arrival ATIS V and departure ATIS I with their frequencies and runways, the METAR and TAF, and a windsock on a compass rose over Denver's runways with a 360° 11 kt wind and each runway's head and crosswind" width="820">
+</p>
+
 ### Code lookup
 
 Find any airline's or airport's codes without leaving the sim. Open **Utilities → Code lookup**, pick **Airlines** or **Airports**, and type anything you know:

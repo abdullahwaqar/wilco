@@ -41,14 +41,16 @@ pub enum Tab {
 /// Pages nested under "Utilities" in the rail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Utility {
+    Atis,
     Codes,
 }
 
 impl Utility {
-    pub const ALL: [Utility; 1] = [Utility::Codes];
+    pub const ALL: [Utility; 2] = [Utility::Atis, Utility::Codes];
 
     pub fn label(self) -> &'static str {
         match self {
+            Utility::Atis => "ATIS & weather",
             Utility::Codes => "Code lookup",
         }
     }
@@ -309,6 +311,7 @@ pub enum Message {
 
     ToggleUtilities,
     Lookup(crate::lookup::Msg),
+    Atis(crate::atis::Msg),
 
     Planner(crate::planner::Msg),
     /// Time to ask SimBrief whether the plan opened from New flight exists.
@@ -375,6 +378,7 @@ pub struct Wilco {
     /// Whether the Utilities group in the rail is expanded.
     pub utilities_open: bool,
     pub lookup: crate::lookup::State,
+    pub atis: crate::atis::State,
 
     pub planner: crate::planner::State,
 
@@ -485,6 +489,7 @@ impl Wilco {
 
             utilities_open: false,
             lookup: crate::lookup::State::new(),
+            atis: crate::atis::State::new(),
             planner: crate::planner::State::new(),
 
             live_map: crate::live_map::State::new(
@@ -614,7 +619,12 @@ impl Wilco {
         } else {
             Subscription::none()
         };
-        Subscription::batch([poll, position, watch, vatsim])
+        let atis = if self.tab == Tab::Utility(Utility::Atis) && self.atis.active() {
+            iced::time::every(crate::atis::TICK).map(|_| Message::Atis(crate::atis::Msg::Tick))
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([poll, position, watch, vatsim, atis])
     }
 
     /// Quick picks for the Charts tab: the loaded briefing's airports, or
@@ -902,6 +912,24 @@ impl Wilco {
                         self.live_map.set_airports(self.lookup.db.clone());
                         Task::batch([self.live_map.shown().map(Message::Map), codes])
                     }
+                    Tab::Utility(Utility::Atis) => {
+                        self.utilities_open = true;
+                        // Arrival first: the reason to come here is a fresh
+                        // ATIS before landing.
+                        let airports = self.chart_airports();
+                        let default = airports
+                            .iter()
+                            .find(|(label, _)| *label == "ARR")
+                            .or(airports.first())
+                            .map(|(_, icao)| icao.clone());
+                        // Names and runways come from the code cache.
+                        Task::batch([
+                            self.atis.shown(default).map(Message::Atis),
+                            self.lookup
+                                .update(crate::lookup::Msg::Shown)
+                                .map(Message::Lookup),
+                        ])
+                    }
                     Tab::Utility(Utility::Codes) => {
                         self.utilities_open = true;
                         self.lookup
@@ -955,6 +983,16 @@ impl Wilco {
                     tasks.push(self.log(kind, line));
                 }
                 Task::batch(tasks)
+            }
+            Message::Atis(msg) => {
+                let task = self.atis.update(msg).map(Message::Atis);
+                match self.atis.news.take() {
+                    Some(news) => {
+                        desktop_notify("ATIS updated", &news);
+                        Task::batch([task, self.log(LogKind::Data, news)])
+                    }
+                    None => task,
+                }
             }
             Message::Page(page) => {
                 self.page = page;
