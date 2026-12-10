@@ -7,7 +7,9 @@ use iced::widget::{
 use iced::{Color, Element, Length};
 
 use crate::icons::{self, Icon};
-use crate::lookup::{Airline, Airport, AirportKind, Load, Mode, Msg, State, LIST_ID, MAX_RESULTS};
+use crate::lookup::{
+    AircraftType, Airline, Airport, AirportKind, Load, Mode, Msg, State, LIST_ID, MAX_RESULTS,
+};
 use crate::planner::Field;
 use crate::style::{self, size};
 
@@ -29,6 +31,12 @@ pub fn tab(state: &State) -> Element<'_, Msg> {
             state.mode == Mode::Airports,
             Mode::Airports
         ),
+        mode_chip(
+            "Aircraft",
+            Icon::PlaneTakeoff,
+            state.mode == Mode::Aircraft,
+            Mode::Aircraft
+        ),
     ]
     .spacing(6)
     .align_y(Vertical::Center);
@@ -44,7 +52,7 @@ pub fn tab(state: &State) -> Element<'_, Msg> {
             centred(text("Loading codes…").size(size::BODY).color(style::MUTED))
         }
         Load::Downloading => centred(
-            text("Downloading airport, runway and airline codes (about 17 MB)…")
+            text("Downloading airport, runway, airline and aircraft type codes (about 19 MB)…")
                 .size(size::BODY)
                 .color(style::CYAN),
         ),
@@ -88,8 +96,8 @@ fn missing() -> Element<'static, Msg> {
             .size(size::VALUE)
             .color(style::TEXT),
         text(
-            "Download free airport and airline code lists to search offline. \
-             This is about 17 MB and is saved on this computer."
+            "Download free airport, airline and aircraft type code lists to search \
+             offline. This is about 19 MB and is saved on this computer."
         )
         .size(size::BODY)
         .color(style::MUTED),
@@ -119,6 +127,10 @@ fn results(state: &State) -> Element<'_, Msg> {
         Mode::Airports => (
             "Search airport ICAO, IATA, city or name — e.g. EGLL, LHR, Lahore",
             "Show heliports & closed",
+        ),
+        Mode::Aircraft => (
+            "Search ICAO type, IATA type or model — e.g. B738, 32N, A350, Skyhawk",
+            "",
         ),
     };
 
@@ -156,26 +168,54 @@ fn results(state: &State) -> Element<'_, Msg> {
             if state.matched == 1 { "" } else { "es" }
         )
     };
-    let summary = row![
-        text(count)
-            .size(size::CAPTION)
-            .color(style::SUBTLE)
-            .width(Length::Fill),
-        checkbox(state.broad)
-            .label(broad_label)
-            .on_toggle(Msg::Broad)
-            .size(14)
-            .spacing(6)
-            .text_size(size::SMALL)
-            .style(style::toggle),
-    ]
+    let mut summary = row![text(count)
+        .size(size::CAPTION)
+        .color(style::SUBTLE)
+        .width(Length::Fill)]
     .align_y(Vertical::Center);
+    if !broad_label.is_empty() {
+        summary = summary.push(
+            checkbox(state.broad)
+                .label(broad_label)
+                .on_toggle(Msg::Broad)
+                .size(14)
+                .spacing(6)
+                .text_size(size::SMALL)
+                .style(style::toggle),
+        );
+    }
 
-    let list: Element<'_, Msg> = if state.query.trim().is_empty() {
+    // Codes downloaded before aircraft types existed lack them.
+    let no_aircraft =
+        state.mode == Mode::Aircraft && state.db.as_ref().is_some_and(|db| db.aircraft.is_empty());
+
+    let list: Element<'_, Msg> = if no_aircraft {
+        centred(
+            column![
+                text("Aircraft types aren't downloaded yet.")
+                    .size(size::BODY)
+                    .color(style::SUBTLE),
+                button(
+                    row![
+                        icons::view::<Msg>(Icon::Download, Color::WHITE, 16.0),
+                        text("Update codes").size(size::BODY),
+                    ]
+                    .spacing(7)
+                    .align_y(Vertical::Center)
+                )
+                .style(style::primary)
+                .padding(style::pad(8.0, 14.0))
+                .on_press_maybe((state.load == Load::Ready).then_some(Msg::Download)),
+            ]
+            .spacing(10)
+            .align_x(Horizontal::Center),
+        )
+    } else if state.query.trim().is_empty() {
         centred(
             text(match state.mode {
                 Mode::Airlines => "Type a code, callsign or airline name.",
                 Mode::Airports => "Type a code, city or airport name.",
+                Mode::Aircraft => "Type a type designator, IATA type code or model name.",
             })
             .size(size::BODY)
             .color(style::SUBTLE),
@@ -193,6 +233,7 @@ fn results(state: &State) -> Element<'_, Msg> {
             let row = match state.mode {
                 Mode::Airlines => state.airline(index).map(airline_row),
                 Mode::Airports => state.airport(index).map(airport_row),
+                Mode::Aircraft => state.aircraft(index).map(aircraft_row),
             };
             if let Some(row) = row {
                 rows = rows.push(
@@ -220,6 +261,10 @@ fn results(state: &State) -> Element<'_, Msg> {
         (Mode::Airports, Some(i)) => state
             .airport(i)
             .map(|a| airport_card(a, state.copied.as_deref()))
+            .unwrap_or_else(|| empty_card()),
+        (Mode::Aircraft, Some(i)) => state
+            .aircraft(i)
+            .map(|t| aircraft_card(t, state.copied.as_deref()))
             .unwrap_or_else(|| empty_card()),
         _ => empty_card(),
     };
@@ -318,6 +363,41 @@ fn airport_row(a: &Airport) -> Element<'_, Msg> {
     .spacing(10)
     .align_y(Vertical::Center)
     .into()
+}
+
+fn aircraft_row(t: &AircraftType) -> Element<'_, Msg> {
+    let mut sub = vec![t.kind.clone(), engines(t)];
+    if !t.wtc.is_empty() {
+        sub.push(format!("wake {}", t.wtc));
+    }
+    if t.models.len() > 1 {
+        sub.push(format!("{} variants", t.models.len()));
+    }
+    sub.retain(|s| !s.is_empty());
+    row![
+        code_cell(&t.designator, 52.0, style::CYAN),
+        code_cell(&t.iata.join(" "), 30.0, style::AMBER),
+        column![
+            text(t.name()).size(size::BODY),
+            text(sub.join(" · "))
+                .size(size::CAPTION)
+                .color(style::SUBTLE),
+        ]
+        .spacing(2)
+        .width(Length::Fill),
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+/// "2 × Jet", or just the type when the count isn't a number.
+fn engines(t: &AircraftType) -> String {
+    match (t.engine_count.as_str(), t.engine_type.as_str()) {
+        (_, "") => String::new(),
+        (n, kind) if n.parse::<u32>().is_ok() => format!("{n} × {kind}"),
+        (_, kind) => kind.to_string(),
+    }
 }
 
 fn empty_card() -> Element<'static, Msg> {
@@ -496,11 +576,64 @@ fn airport_card<'a>(a: &'a Airport, copied: Option<&str>) -> Element<'a, Msg> {
     .into()
 }
 
+fn aircraft_card<'a>(t: &'a AircraftType, copied: Option<&str>) -> Element<'a, Msg> {
+    let maker = t
+        .models
+        .first()
+        .map(|m| m.manufacturer.clone())
+        .unwrap_or_default();
+    let wake = match t.wtc_label() {
+        "" => t.wtc.clone(),
+        label => format!("{} ({label})", t.wtc),
+    };
+    let title = t.models.first().map(|m| m.model.as_str()).unwrap_or("");
+    let mut card = column![
+        card_title(&t.designator, title, maker),
+        plan_actions(&t.designator, &[(Field::Aircraft, "Set as aircraft type")]),
+        Space::new().height(4),
+        field("ICAO type", &t.designator, true, copied),
+        // Copyable only when there's one code; a list isn't a code.
+        field("IATA type", &t.iata.join(", "), t.iata.len() == 1, copied),
+    ]
+    .spacing(8);
+    card = card
+        .push(field("Description", &t.description, false, copied))
+        .push(field("Kind", &t.kind, false, copied))
+        .push(field("Engines", &engines(t), false, copied))
+        .push(field("Wake", &wake, false, copied))
+        .push(field("RECAT group", &t.wtg, false, copied))
+        .push(Space::new().height(4))
+        .push(
+            text(format!("Models filed as {}", t.designator))
+                .size(size::SMALL)
+                .color(style::SUBTLE),
+        );
+    let mut models = Column::new().spacing(3);
+    for m in &t.models {
+        models = models.push(
+            text(format!("{} {}", m.manufacturer, m.model))
+                .size(size::SMALL)
+                .color(style::TEXT),
+        );
+    }
+    card.push(models)
+        .push(Space::new().height(4))
+        .push(
+            text("Types come from ICAO Doc 8643. SimBrief takes most airliner and common GA designators, but not every one.")
+                .size(size::CAPTION)
+                .color(style::FAINT),
+        )
+        .into()
+}
+
 /// "Send to New flight" buttons. Hidden for codes the form can't take.
 fn plan_actions(code: &str, targets: &[(Field, &str)]) -> Element<'static, Msg> {
     let usable = match targets.first() {
         Some((Field::Airline, _)) => {
             code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic())
+        }
+        Some((Field::Aircraft, _)) => {
+            (2..=4).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
         }
         _ => crate::planner::valid_icao(code),
     };
@@ -584,7 +717,8 @@ fn footer(state: &State) -> Element<'_, Msg> {
     column![
         row![
             text(format!(
-                "{age}Airports: OurAirports (public domain). Airlines: OpenFlights (ODbL)."
+                "{age}Airports: OurAirports (public domain). Airlines: OpenFlights (ODbL). \
+                 Aircraft types: ICAO Doc 8643."
             ))
             .size(size::CAPTION)
             .color(style::FAINT)
