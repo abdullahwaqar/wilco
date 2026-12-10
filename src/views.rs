@@ -1,7 +1,8 @@
 use iced::alignment::Vertical;
+use iced::widget::text::Wrapping;
 use iced::widget::{
-    button, checkbox, column, container, progress_bar, row, scrollable, svg, text, text_input,
-    tooltip, Column, Space, Svg,
+    button, canvas, checkbox, column, container, progress_bar, row, scrollable, text, text_input,
+    tooltip, Column, Space,
 };
 use iced::{Background, Border, Color, Element, Length, Theme};
 
@@ -48,15 +49,15 @@ fn rail(app: &Wilco) -> Element<'_, Message> {
         status,
         hairline(),
         row![
-            button(text("Settings").size(size::SMALL))
+            button(text("Settings").size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::ghost)
                 .padding(style::pad(4.0, 6.0))
                 .on_press(Message::Page(Page::Settings)),
-            button(text("Help").size(size::SMALL))
+            button(text("Help").size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::ghost)
                 .padding(style::pad(4.0, 6.0))
                 .on_press(Message::Page(Page::Help)),
-            button(text("License").size(size::SMALL))
+            button(text("License").size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::ghost)
                 .padding(style::pad(4.0, 6.0))
                 .on_press(Message::Page(Page::License)),
@@ -217,7 +218,7 @@ fn notice_strip<'a>(kind: NoticeKind, message: &'a str) -> Element<'a, Message> 
     container(
         row![
             text(message).size(size::BODY).width(Length::Fill),
-            button(text("Dismiss").size(size::SMALL))
+            button(text("Dismiss").size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::ghost)
                 .padding(style::pad(2.0, 6.0))
                 .on_press(Message::ClearNotice),
@@ -248,11 +249,11 @@ fn prompt_strip(prompt: &Prompt) -> Element<'static, Message> {
     container(
         row![
             text(message).size(size::BODY).width(Length::Fill),
-            button(text(accept).size(size::SMALL))
+            button(text(accept).size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::primary)
                 .padding(style::pad(4.0, 10.0))
                 .on_press(Message::AcceptPrompt),
-            button(text("Not now").size(size::SMALL))
+            button(text("Not now").size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::ghost)
                 .padding(style::pad(4.0, 8.0))
                 .on_press(Message::DismissPrompt),
@@ -1105,10 +1106,14 @@ fn document_tab(app: &Wilco) -> Element<'_, Message> {
                     text("No briefing loaded.")
                         .size(size::BODY)
                         .color(style::MUTED),
-                    button(text("Go load one").size(size::SMALL))
-                        .style(style::secondary)
-                        .padding(style::pad(6.0, 10.0))
-                        .on_press(Message::Tab(Tab::Ofp)),
+                    button(
+                        text("Go load one")
+                            .size(size::SMALL)
+                            .wrapping(Wrapping::None)
+                    )
+                    .style(style::secondary)
+                    .padding(style::pad(6.0, 10.0))
+                    .on_press(Message::Tab(Tab::Ofp)),
                 ]
                 .spacing(10)
                 .align_x(iced::alignment::Horizontal::Center)
@@ -1136,14 +1141,14 @@ fn document_tab(app: &Wilco) -> Element<'_, Message> {
     let head = row![
         eyebrow("OFP document"),
         Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
-        button(text("‹ Prev").size(size::SMALL))
+        button(text("‹ Prev").size(size::SMALL).wrapping(Wrapping::None))
             .style(style::secondary)
             .padding(style::pad(6.0, 12.0))
             .on_press_maybe((page_index > 0).then(|| Message::DocumentPage(page_index - 1))),
         text(format!("Page {} of {}", page_index + 1, DOCUMENT_PAGES))
             .size(size::SMALL)
             .color(style::MUTED),
-        button(text("Next ›").size(size::SMALL))
+        button(text("Next ›").size(size::SMALL).wrapping(Wrapping::None))
             .style(style::secondary)
             .padding(style::pad(6.0, 12.0))
             .on_press_maybe(
@@ -1382,28 +1387,26 @@ fn document_weather_group<'a>(
     body.into()
 }
 
-/// Page 4 — vertical profile: altitude vs. cumulative distance, rendered
-/// as inline SVG from the navlog SimBrief provides (see
-/// `ofp::vertical_profile_svg`). Falls back to a plain message if the OFP
+/// Page 4 — vertical profile: altitude vs. cumulative distance, drawn from
+/// the navlog SimBrief provides. Falls back to a plain message if the OFP
 /// has no navlog fixes with altitude data — e.g. Detailed Navlog wasn't
 /// enabled when the plan was generated.
 fn document_profile_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
     let width = 560.0_f32;
     let height = 250.0_f32;
 
-    let chart: Element<'_, Message> = match crate::ofp::vertical_profile_svg(
-        &b.navlog,
-        width,
-        height,
-        style::INK,
-        style::INK_MUTED,
-        style::PAPER_BORDER,
-    ) {
-        Some(markup) => Svg::new(svg::Handle::from_memory(markup.into_bytes()))
+    let points: Vec<&crate::ofp::NavlogFix> = b
+        .navlog
+        .iter()
+        .filter(|f| f.altitude_ft.is_some())
+        .collect();
+    let chart: Element<'_, Message> = if points.len() >= 2 {
+        canvas(Profile { points })
             .width(Length::Fixed(width))
             .height(Length::Fixed(height))
-            .into(),
-        None => container(
+            .into()
+    } else {
+        container(
             text("Not enough navlog data to draw a profile.")
                 .size(size::SMALL)
                 .color(style::INK_MUTED),
@@ -1412,7 +1415,7 @@ fn document_profile_page(b: &crate::ofp::Briefing) -> Element<'_, Message> {
         .height(Length::Fixed(height))
         .padding(style::pad(110.0, 20.0))
         .align_x(iced::alignment::Horizontal::Center)
-        .into(),
+        .into()
     };
 
     column![
@@ -2174,7 +2177,7 @@ fn route_detail<'a>(label: &'static str, value: &'a str) -> Element<'a, Message>
 
 fn directories_page(app: &Wilco) -> Element<'_, Message> {
     let head = row![
-        button(text("Back").size(size::BODY))
+        button(text("Back").size(size::BODY).wrapping(Wrapping::None))
             .style(style::ghost)
             .padding(style::pad(4.0, 8.0))
             .on_press(Message::Page(Page::Main)),
@@ -2426,7 +2429,7 @@ fn license_page() -> Element<'static, Message> {
 
 fn page_head(title: &'static str) -> Element<'static, Message> {
     row![
-        button(text("Back").size(size::BODY))
+        button(text("Back").size(size::BODY).wrapping(Wrapping::None))
             .style(style::ghost)
             .padding(style::pad(4.0, 8.0))
             .on_press(Message::Page(Page::Main)),
@@ -2451,7 +2454,7 @@ fn panel<'a>(title: &str, body: Element<'a, Message>) -> Element<'a, Message> {
 fn btn_label(icon: Icon, label: &str, colour: Color, size: u32) -> Element<'static, Message> {
     row![
         icons::view::<Message>(icon, colour, (size as f32) + 6.0),
-        text(label.to_string()).size(size),
+        text(label.to_string()).size(size).wrapping(Wrapping::None),
     ]
     .spacing(7)
     .align_y(Vertical::Center)
@@ -2466,10 +2469,15 @@ fn eyebrow(label: &str) -> Element<'static, Message> {
 }
 
 fn badge(label: String, colour: Color) -> Element<'static, Message> {
-    container(text(label).size(size::CAPTION).color(colour))
-        .style(style::badge(colour))
-        .padding(style::pad(3.0, 7.0))
-        .into()
+    container(
+        text(label)
+            .size(size::CAPTION)
+            .color(colour)
+            .wrapping(Wrapping::None),
+    )
+    .style(style::badge(colour))
+    .padding(style::pad(3.0, 7.0))
+    .into()
 }
 
 fn lamp(colour: Color) -> Element<'static, Message> {
@@ -2578,5 +2586,177 @@ fn blank_to_dash(value: &str) -> String {
         "—".to_string()
     } else {
         value.to_string()
+    }
+}
+
+/// The vertical profile on a canvas, so its labels render in the bundled
+/// B612 Mono like every other value (an SVG only sees system fonts).
+/// Holds at least two fixes, each with an altitude.
+struct Profile<'a> {
+    points: Vec<&'a crate::ofp::NavlogFix>,
+}
+
+impl<M> canvas::Program<M> for Profile<'_> {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        use canvas::{LineDash, Path, Stroke, Text};
+        use iced::alignment::Horizontal;
+        use iced::Point;
+
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let points = &self.points;
+        let (left, right, top, bottom) = (40.0_f32, 10.0_f32, 24.0_f32, 20.0_f32);
+        let plot_w = (bounds.width - left - right).max(1.0);
+        let plot_h = (bounds.height - top - bottom).max(1.0);
+        let max_dist = points
+            .last()
+            .map(|f| f.distance_from_origin_nm)
+            .unwrap_or(1.0)
+            .max(1.0);
+        let max_alt = points
+            .iter()
+            .filter_map(|f| f.altitude_ft)
+            .fold(0.0_f64, f64::max)
+            .max(1000.0);
+        let x_of = |d: f64| left + (d / max_dist) as f32 * plot_w;
+        let y_of = |a: f64| top + plot_h - (a / max_alt) as f32 * plot_h;
+        let at = |f: &crate::ofp::NavlogFix| {
+            Point::new(
+                x_of(f.distance_from_origin_nm),
+                y_of(f.altitude_ft.unwrap_or(0.0)),
+            )
+        };
+        let baseline = top + plot_h;
+        let rule = |width: f32| {
+            Stroke::default()
+                .with_width(width)
+                .with_color(style::PAPER_BORDER)
+        };
+        let label = |content: String, position: Point, align_x: Horizontal| Text {
+            content,
+            position,
+            size: (size::CAPTION as f32).into(),
+            color: style::INK_MUTED,
+            font: style::NUMERIC,
+            align_x: align_x.into(),
+            align_y: Vertical::Bottom,
+            ..Text::default()
+        };
+
+        // Ground baseline.
+        frame.stroke(
+            &Path::line(
+                Point::new(left, baseline),
+                Point::new(bounds.width - right, baseline),
+            ),
+            rule(1.0),
+        );
+
+        // Dashed markers at every climb/cruise/descent stage transition
+        // (in practice: top of climb and top of descent).
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if !a.stage.is_empty() && !b.stage.is_empty() && a.stage != b.stage {
+                let x = x_of(b.distance_from_origin_nm);
+                frame.stroke(
+                    &Path::line(Point::new(x, top), Point::new(x, baseline)),
+                    Stroke {
+                        line_dash: LineDash {
+                            segments: &[3.0, 3.0],
+                            offset: 0,
+                        },
+                        ..rule(1.0)
+                    },
+                );
+            }
+        }
+
+        // Filled area under the profile, then the line itself.
+        let line = Path::new(|p| {
+            p.move_to(at(points[0]));
+            for fix in &points[1..] {
+                p.line_to(at(fix));
+            }
+        });
+        let area = Path::new(|p| {
+            p.move_to(Point::new(at(points[0]).x, baseline));
+            for fix in points.iter() {
+                p.line_to(at(fix));
+            }
+            p.line_to(Point::new(at(points[points.len() - 1]).x, baseline));
+            p.close();
+        });
+        frame.fill(
+            &area,
+            Color {
+                a: 0.10,
+                ..style::INK
+            },
+        );
+        frame.stroke(
+            &line,
+            Stroke::default().with_width(1.6).with_color(style::INK),
+        );
+
+        // Top-of-scale altitude.
+        frame.fill_text(label(
+            format!("FL{}", (max_alt / 100.0).round() as i64),
+            Point::new(left, top - 8.0),
+            Horizontal::Left,
+        ));
+
+        // A dot at every waypoint, its ident above. An ident is skipped
+        // where it would overlap the last one placed, so dense navlogs stay
+        // readable; departure and arrival are always labelled.
+        // B612 Mono advances every glyph 0.65 em.
+        let char_width = size::CAPTION as f32 * 0.65;
+        let last_index = points.len() - 1;
+        let mut placed_right: Option<f32> = None;
+        let mut idents = Vec::new();
+        for (index, fix) in points.iter().enumerate() {
+            let p = at(fix);
+            frame.fill(&Path::circle(p, 2.0), style::INK);
+
+            let half = fix.ident.chars().count() as f32 * char_width / 2.0;
+            let clear = placed_right.is_none_or(|r| p.x - half >= r + 4.0);
+            if index == 0 || index == last_index || clear {
+                placed_right = Some(p.x + half);
+                // Keep the end labels inside the canvas.
+                let x = p.x.clamp(half, bounds.width - half);
+                idents.push(label(
+                    fix.ident.clone(),
+                    Point::new(x, (p.y - 6.0).max(top - 2.0)),
+                    Horizontal::Center,
+                ));
+            }
+        }
+        // Over everything else, each on a patch of paper, so the line never
+        // cuts through an ident.
+        let caption = size::CAPTION as f32;
+        for ident in idents {
+            let width = ident.content.chars().count() as f32 * char_width + 4.0;
+            frame.fill(
+                &Path::rounded_rectangle(
+                    Point::new(
+                        ident.position.x - width / 2.0,
+                        ident.position.y - caption - 1.0,
+                    ),
+                    iced::Size::new(width, caption + 2.0),
+                    2.0.into(),
+                ),
+                style::PAPER,
+            );
+            frame.fill_text(ident);
+        }
+
+        vec![frame.into_geometry()]
     }
 }

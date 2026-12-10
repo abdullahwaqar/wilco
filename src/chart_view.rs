@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
+use iced::widget::text::Wrapping;
 use iced::widget::{
     button, checkbox, column, container, row, scrollable, text, text_input, tooltip, Column, Space,
 };
@@ -58,7 +59,7 @@ fn sidebar<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> Eleme
                     .size(size::SMALL)
                     .color(style::SUBTLE)
                     .width(Length::Fill),
-                button(text("Sign out").size(size::SMALL))
+                button(text("Sign out").size(size::SMALL).wrapping(Wrapping::None))
                     .style(style::ghost)
                     .padding(style::pad(4.0, 8.0))
                     .on_press(Msg::SignOut),
@@ -277,10 +278,14 @@ fn chart_picker<'a>(state: &'a State, airports: Vec<(&'static str, String)>) -> 
                     text("No charts match.")
                         .size(size::BODY)
                         .color(style::MUTED),
-                    button(text("Show all charts").size(size::SMALL))
-                        .style(style::secondary)
-                        .padding(style::pad(6.0, 10.0))
-                        .on_press(Msg::ClearFilter),
+                    button(
+                        text("Show all charts")
+                            .size(size::SMALL)
+                            .wrapping(Wrapping::None)
+                    )
+                    .style(style::secondary)
+                    .padding(style::pad(6.0, 10.0))
+                    .on_press(Msg::ClearFilter),
                 ]
                 .spacing(10),
             )
@@ -514,7 +519,12 @@ fn stage(state: &State, on_map: bool) -> Element<'_, Msg> {
         text(if open.chart.source.is_empty() {
             chartfox::CREDIT.to_string()
         } else {
-            format!("{} · {}", chartfox::CREDIT, open.chart.source)
+            // Non-breaking spaces keep "· © NATS" together when the line wraps.
+            format!(
+                "{}\u{a0}· {}",
+                chartfox::CREDIT,
+                open.chart.source.replace("© ", "©\u{a0}")
+            )
         })
         .size(size::CAPTION)
         .color(style::SUBTLE),
@@ -642,10 +652,14 @@ fn stage(state: &State, on_map: bool) -> Element<'_, Msg> {
     let footer = row![
         readout,
         Space::new().width(Length::Fill).height(Length::Shrink),
-        button(text("Clear trail").size(size::SMALL))
-            .style(style::ghost)
-            .padding(style::pad(4.0, 8.0))
-            .on_press_maybe((!state.trail.is_empty()).then_some(Msg::ClearTrail)),
+        button(
+            text("Clear trail")
+                .size(size::SMALL)
+                .wrapping(Wrapping::None)
+        )
+        .style(style::ghost)
+        .padding(style::pad(4.0, 8.0))
+        .on_press_maybe((!state.trail.is_empty()).then_some(Msg::ClearTrail)),
     ]
     .spacing(12)
     .align_y(Vertical::Center);
@@ -1397,9 +1411,10 @@ impl canvas::Program<Msg> for Viewer<'_> {
                     (chart.width / chart.height) as f64,
                 );
                 let label = format_position(lat, lon);
+                // B612 Mono at 12px advances every glyph 0.65 em.
                 let pill = Rectangle::new(
                     Point::new(10.0, size.height - 30.0),
-                    Size::new(label.chars().count() as f32 * 7.4 + 16.0, 22.0),
+                    Size::new(label.chars().count() as f32 * 12.0 * 0.65 + 16.0, 22.0),
                 );
                 frame.fill(
                     &Path::rounded_rectangle(pill.position(), pill.size(), 6.0.into()),

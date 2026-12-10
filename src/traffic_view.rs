@@ -498,11 +498,15 @@ fn note<'a>(label: impl Into<String>) -> Element<'a, Message> {
 }
 
 fn zoom_button<'a>() -> Element<'a, Message> {
-    button(text("Show on map").size(size::BODY))
-        .style(style::secondary)
-        .padding(style::pad(5.0, 10.0))
-        .on_press(Message::Map(Msg::FocusSelection))
-        .into()
+    button(
+        text("Show on map")
+            .size(size::BODY)
+            .wrapping(Wrapping::None),
+    )
+    .style(style::secondary)
+    .padding(style::pad(5.0, 10.0))
+    .on_press(Message::Map(Msg::FocusSelection))
+    .into()
 }
 
 /// Vertical speed to the nearest 100 fpm, with a true minus sign.

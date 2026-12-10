@@ -10,8 +10,8 @@ wilco is a small desktop app for X-Plane pilots that pulls your SimBrief flightp
 
 <table>
   <tr>
-    <td><img src="docs/images/map-route.png" alt="wilco Map tab: the OMDB to OTHH route over the Gulf with its fixes labelled, the X-Plane aircraft between TOSNA and RORON with the flown track behind it, and VATSIM traffic around Dubai and Doha" width="400"></td>
-    <td><img src="docs/images/map-pilot.png" alt="wilco Map tab with a VATSIM flight selected: THY760 from Istanbul to Dubai, en route at FL389, with distance flown and to go, ground speed, squawk and filed route in the side panel" width="400"></td>
+    <td><img src="docs/images/map-route.png" alt="wilco Map tab: the NZWN to NZAA route up New Zealand's North Island with its fixes labelled and the X-Plane aircraft between ENBUG and OPABI" width="400"></td>
+    <td><img src="docs/images/map-pilot.png" alt="wilco Map tab with a VATSIM flight selected: AIC119 from Mumbai to New York, en route at FL380 over the North Sea, with distance flown and to go, ground speed, squawk and filed route in the side panel" width="400"></td>
   </tr>
   <tr>
     <td align="center"><sub>Map: your route and flown track</sub></td>
@@ -19,7 +19,7 @@ wilco is a small desktop app for X-Plane pilots that pulls your SimBrief flightp
   </tr>
   <tr>
     <td><img src="docs/images/new-flight.png" alt="wilco New flight tab: flight number, aircraft, origin and destination, live METAR and suggested runways for both airports" width="400"></td>
-    <td><img src="docs/images/flightplans.png" alt="wilco Flightplans tab with the OMDB to OTHH plan loaded and PDF, FMS and Zibo files downloaded" width="400"></td>
+    <td><img src="docs/images/flightplans.png" alt="wilco Flightplans tab with the NZWN to NZAA plan loaded and PDF, FMS and Zibo files downloaded" width="400"></td>
   </tr>
   <tr>
     <td align="center"><sub>New flight</sub></td>
@@ -174,7 +174,7 @@ A moving map of your flight: your X-Plane aircraft on a world map, the track you
 
 <table>
   <tr>
-    <td><img src="docs/images/map-airport.png" alt="wilco Map tab over Germany with approach rings at Frankfurt, Münster/Osnabrück and Luxembourg; the Frankfurt panel lists the ATIS text, one departure and ten arrivals with their phase and distance" width="400"></td>
+    <td><img src="docs/images/map-airport.png" alt="wilco Map tab over Dubai with the approach ring around OMDB; the Dubai panel lists the approach controller and the arrival and departure ATIS text" width="400"></td>
     <td><img src="docs/images/map-vatsim.png" alt="wilco Map tab zoomed out over Europe, Africa and Asia showing the whole VATSIM network: hundreds of aircraft coloured by phase and amber badges at staffed airports" width="400"></td>
   </tr>
   <tr>
@@ -201,7 +201,7 @@ The weather in your OFP is frozen at dispatch, hours old by the time you start y
 **Refresh** fetches it all again, and **Auto-refresh** does that every minute while the page is open. Runways and airport names need the [Code lookup](#code-lookup) database. Weather is from [aviationweather.gov](https://aviationweather.gov) and ATIS from the public [VATSIM data feed](https://data.vatsim.net/v3/vatsim-data.json). Wind and runway headings are true; a spoken ATIS gives magnetic wind. Not for real-world navigation.
 
 <p align="center">
-  <img src="docs/images/atis-weather.png" alt="wilco ATIS & weather for Denver: arrival ATIS V and departure ATIS I with their frequencies and runways, the METAR and TAF, and a windsock on a compass rose over Denver's runways with a 360° 11 kt wind and each runway's head and crosswind" width="820">
+  <img src="docs/images/atis-weather.png" alt="wilco ATIS & weather for Denver: arrival ATIS D and departure ATIS Q with their frequencies and runways, the METAR and TAF, and a windsock on a compass rose over Denver's runways with a 050° 6 kt wind and each runway's head and crosswind" width="820">
 </p>
 
 ### Code lookup
@@ -250,3 +250,9 @@ Something else is using the sign-in port. Close it, or change the redirect port 
 Check the lamp next to X-PLANE POSITION. Amber means wilco is asking but X-Plane isn't answering: make sure a flight is loaded and nothing blocks UDP 49000. If the lamp is green but there's no aircraft, the open chart isn't georeferenced (no GEO badge).
 
 If something still isn't working, open an [issue on GitHub](https://github.com/abdullahwaqar/wilco/issues) with what you tried and what happened.
+
+---
+
+## Typeface
+
+wilco is set in [B612](https://github.com/polarsys/b612), the typeface Airbus, ENAC and Intactile Design drew for cockpit displays: B612 for the interface and B612 Mono for codes, frequencies and values that change while you watch. Both are bundled in the app under the [SIL Open Font License](assets/fonts/OFL.txt), so wilco looks the same on every OS.
