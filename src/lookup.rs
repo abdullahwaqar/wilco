@@ -1,12 +1,15 @@
-//! Code lookup utility: find an airline's ICAO, IATA and ATC callsign, or an
-//! airport's ICAO, IATA, GPS and local codes, by typing any of them or a name.
+//! Code lookup utility: find an airline's ICAO, IATA and ATC callsign, an
+//! airport's ICAO, IATA, GPS and local codes, or an aircraft's ICAO type
+//! designator, by typing any of them or a name.
 //!
-//! Two free datasets back it, downloaded on demand and cached on disk:
+//! Free datasets back it, downloaded on demand and cached on disk:
 //!
 //! - Airports: OurAirports (public domain, rebuilt nightly).
 //! - Airlines: OpenFlights `airlines.dat` (ODbL). It is community-maintained
 //!   and no longer actively curated, so codes for new or renamed airlines can
 //!   be missing or stale. The `active` flag is equally loose.
+//! - Aircraft types: ICAO Doc 8643, the official type designator list, with
+//!   IATA type codes added from OpenFlights `planes.dat` (ODbL) where known.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -22,6 +25,10 @@ const COUNTRIES_URL: &str = "https://davidmegginson.github.io/ourairports-data/c
 const AIRLINES_URL: &str =
     "https://raw.githubusercontent.com/jpatokal/openflights/master/data/airlines.dat";
 const RUNWAYS_URL: &str = "https://davidmegginson.github.io/ourairports-data/runways.csv";
+/// Answers a POST with the whole Doc 8643 list as JSON.
+const AIRCRAFT_URL: &str = "https://doc8643.icao.int/external/aircrafttypes";
+const PLANES_URL: &str =
+    "https://raw.githubusercontent.com/jpatokal/openflights/master/data/planes.dat";
 
 const AIRPORTS_FILE: &str = "airports.csv";
 const COUNTRIES_FILE: &str = "countries.csv";
@@ -29,6 +36,9 @@ const AIRLINES_FILE: &str = "airlines.dat";
 /// Optional: caches from before runway suggestions existed don't have it,
 /// and still load without it.
 const RUNWAYS_FILE: &str = "runways.csv";
+/// Optional too, for caches from before aircraft types existed.
+const AIRCRAFT_FILE: &str = "aircraft-types.json";
+const PLANES_FILE: &str = "planes.dat";
 
 /// Rows shown at once. Anything past this is a sign the query is too loose,
 /// and the count line says so.
@@ -41,6 +51,7 @@ pub const LIST_ID: &str = "lookup-list";
 pub enum Mode {
     Airlines,
     Airports,
+    Aircraft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -112,6 +123,68 @@ pub struct Airline {
     hay: String,
 }
 
+/// One manufacturer's name for a type, e.g. BOEING 737-800 BBJ2.
+#[derive(Debug, Clone)]
+pub struct AircraftModel {
+    pub manufacturer: String,
+    pub model: String,
+}
+
+/// An ICAO type designator with every model ICAO files under it.
+#[derive(Debug, Clone)]
+pub struct AircraftType {
+    pub designator: String,
+    /// IATA type codes from OpenFlights; often empty for non-airliners.
+    pub iata: Vec<String>,
+    /// The usual name first (the manufacturer with the most models), then
+    /// every other listed model.
+    pub models: Vec<AircraftModel>,
+    /// ICAO type description, e.g. L2J: landplane, two jets.
+    pub description: String,
+    /// Landplane, Helicopter, Amphibian and so on.
+    pub kind: String,
+    pub engine_count: String,
+    pub engine_type: String,
+    /// Wake turbulence category: L, M, H, J or L/M.
+    pub wtc: String,
+    /// RECAT wake turbulence group, A to G.
+    pub wtg: String,
+    /// Model names in upper case with only letters and digits, so `A320NEO`
+    /// finds "A-320neo".
+    names_compact: Vec<String>,
+    hay: String,
+}
+
+impl AircraftType {
+    pub fn name(&self) -> String {
+        self.models
+            .first()
+            .map(|m| format!("{} {}", m.manufacturer, m.model))
+            .unwrap_or_default()
+    }
+
+    pub fn wtc_label(&self) -> &'static str {
+        match self.wtc.as_str() {
+            "L" => "Light",
+            "M" => "Medium",
+            "H" => "Heavy",
+            "J" => "Super",
+            "L/M" => "Light or medium",
+            _ => "",
+        }
+    }
+
+    /// Tie-breaker so airliners rank above homebuilts with similar names.
+    fn weight(&self) -> i32 {
+        match self.wtc.as_str() {
+            "J" | "H" => 6,
+            "M" => 4,
+            "L/M" => 2,
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Airport {
     pub ident: String,
@@ -172,6 +245,8 @@ pub struct RunwayEnd {
 pub struct Db {
     pub airlines: Vec<Airline>,
     pub airports: Vec<Airport>,
+    /// Sorted by designator. Empty when the cache predates aircraft types.
+    pub aircraft: Vec<AircraftType>,
     /// Open runway ends by OurAirports ident. `None` when the cache predates
     /// runway data.
     pub runways: Option<HashMap<String, Vec<RunwayEnd>>>,
@@ -252,7 +327,8 @@ pub enum Msg {
     Downloaded(Result<Arc<Db>, String>),
     Mode(Mode),
     Query(String),
-    /// Show heliports and closed fields, or inactive airlines.
+    /// Show heliports and closed fields, or inactive airlines. Aircraft
+    /// types have no such filter.
     Broad(bool),
     Select(usize),
     Copy(String),
@@ -424,8 +500,9 @@ impl State {
     fn install(&mut self, db: Arc<Db>) {
         self.db = Some(db);
         self.load = Load::Ready;
-        self.selected = None;
         self.search();
+        // A search typed before the codes loaded shows its top hit.
+        self.selected = self.results.first().copied();
     }
 
     fn refresh(&mut self) -> Task<Msg> {
@@ -464,6 +541,14 @@ impl State {
                     .filter(|(_, a)| self.broad || !a.kind.minor())
                     .filter_map(|(i, a)| score_airport(a, &q).map(|s| (s, i)))
                     .collect(),
+                Mode::Aircraft => {
+                    let compact = compact(&q);
+                    db.aircraft
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, t)| score_aircraft(t, &q, &compact).map(|s| (s, i)))
+                        .collect()
+                }
             }
         };
         self.matched = hits.len();
@@ -478,6 +563,10 @@ impl State {
 
     pub fn airport(&self, index: usize) -> Option<&Airport> {
         self.db.as_ref()?.airports.get(index)
+    }
+
+    pub fn aircraft(&self, index: usize) -> Option<&AircraftType> {
+        self.db.as_ref()?.aircraft.get(index)
     }
 }
 
@@ -530,6 +619,48 @@ fn score_airport(a: &Airport, q: &str) -> Option<i32> {
     Some(score + a.kind.weight())
 }
 
+/// Upper case with only letters and digits: "A-320neo" becomes "A320NEO".
+fn compact(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Whether `q` appears at the start of a word, so "DASH 8" matches
+/// "DHC-8-400 DASH 8" even though it spans two words.
+fn at_word_start(text: &str, q: &str) -> bool {
+    text.match_indices(q)
+        .any(|(i, _)| !text[..i].ends_with(|c: char| c.is_alphanumeric()))
+}
+
+fn score_aircraft(t: &AircraftType, q: &str, compact: &str) -> Option<i32> {
+    let named =
+        |f: &dyn Fn(&str) -> bool| !compact.is_empty() && t.names_compact.iter().any(|n| f(n));
+    let score = if t.designator == q {
+        100
+    } else if t.iata.iter().any(|c| c == q) {
+        90
+    } else if named(&|n| n == compact) {
+        80
+    } else if t.designator.starts_with(q) {
+        55
+    } else if named(&|n| n.starts_with(compact)) {
+        52
+    } else if t
+        .models
+        .iter()
+        .any(|m| at_word_start(&format!("{} {}", m.manufacturer, m.model.to_uppercase()), q))
+    {
+        45
+    } else if t.hay.contains(q) || named(&|n| n.contains(compact)) {
+        20
+    } else {
+        return None;
+    };
+    Some(score + t.weight())
+}
+
 // --- Data files -------------------------------------------------------------
 
 pub fn cache_dir() -> PathBuf {
@@ -576,14 +707,20 @@ async fn download() -> Result<Arc<Db>, String> {
     // Fetch everything before touching the cache, so a failed refresh keeps
     // the old copy intact.
     let mut fetched = Vec::new();
-    for (url, file) in [
-        (AIRPORTS_URL, AIRPORTS_FILE),
-        (COUNTRIES_URL, COUNTRIES_FILE),
-        (AIRLINES_URL, AIRLINES_FILE),
-        (RUNWAYS_URL, RUNWAYS_FILE),
+    for (url, file, post) in [
+        (AIRPORTS_URL, AIRPORTS_FILE, false),
+        (COUNTRIES_URL, COUNTRIES_FILE, false),
+        (AIRLINES_URL, AIRLINES_FILE, false),
+        (RUNWAYS_URL, RUNWAYS_FILE, false),
+        (AIRCRAFT_URL, AIRCRAFT_FILE, true),
+        (PLANES_URL, PLANES_FILE, false),
     ] {
-        let bytes = client
-            .get(url)
+        let request = if post {
+            client.post(url).header(reqwest::header::CONTENT_LENGTH, 0)
+        } else {
+            client.get(url)
+        };
+        let bytes = request
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -618,12 +755,25 @@ fn parse_dir(dir: &Path) -> Result<Db, String> {
     } else {
         None
     };
+    let aircraft_path = dir.join(AIRCRAFT_FILE);
+    let aircraft = if aircraft_path.is_file() {
+        let planes_path = dir.join(PLANES_FILE);
+        let iata = if planes_path.is_file() {
+            parse_planes(&planes_path)?
+        } else {
+            HashMap::new()
+        };
+        parse_aircraft(&aircraft_path, &iata)?
+    } else {
+        Vec::new()
+    };
     let fetched = std::fs::metadata(dir.join(AIRPORTS_FILE))
         .and_then(|m| m.modified())
         .ok();
     let mut db = Db {
         airlines,
         airports,
+        aircraft,
         runways,
         by_code: HashMap::new(),
         fetched,
@@ -863,6 +1013,154 @@ fn parse_airlines(path: &Path) -> Result<Vec<Airline>, String> {
     Ok(out)
 }
 
+/// One row of the Doc 8643 JSON. Any field can be null.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Doc8643Row {
+    designator: Option<String>,
+    model_full_name: Option<String>,
+    manufacturer_code: Option<String>,
+    description: Option<String>,
+    aircraft_description: Option<String>,
+    engine_count: Option<String>,
+    engine_type: Option<String>,
+    #[serde(rename = "WTC")]
+    wtc: Option<String>,
+    #[serde(rename = "WTG")]
+    wtg: Option<String>,
+}
+
+fn parse_aircraft(
+    path: &Path,
+    iata: &HashMap<String, Vec<String>>,
+) -> Result<Vec<AircraftType>, String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let rows: Vec<Doc8643Row> = serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(group_aircraft(rows, iata))
+}
+
+fn group_aircraft(rows: Vec<Doc8643Row>, iata: &HashMap<String, Vec<String>>) -> Vec<AircraftType> {
+    let clean = |v: Option<String>| v.unwrap_or_default().trim().to_string();
+    let mut groups: HashMap<String, Vec<Doc8643Row>> = HashMap::new();
+    for row in rows {
+        let designator = clean(row.designator.clone()).to_uppercase();
+        if designator.is_empty() {
+            continue;
+        }
+        groups.entry(designator).or_default().push(row);
+    }
+
+    let mut out = Vec::with_capacity(groups.len());
+    for (designator, mut rows) in groups {
+        // The manufacturer with the most models names the type: C172 is a
+        // CESSNA 172, not the one licence-built in Colombia.
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for r in &rows {
+            *counts
+                .entry(clean(r.manufacturer_code.clone()))
+                .or_default() += 1;
+        }
+        let maker = |r: &Doc8643Row| clean(r.manufacturer_code.clone());
+        rows.sort_by(|a, b| {
+            let (ma, mb) = (maker(a), maker(b));
+            counts[&mb]
+                .cmp(&counts[&ma])
+                .then_with(|| ma.cmp(&mb))
+                .then_with(|| {
+                    clean(a.model_full_name.clone()).cmp(&clean(b.model_full_name.clone()))
+                })
+        });
+
+        let first = &rows[0];
+        // A few rows lack the RECAT group that their siblings have.
+        let wtg = rows
+            .iter()
+            .map(|r| clean(r.wtg.clone()))
+            .find(|g| !g.is_empty())
+            .unwrap_or_default();
+        let kind = match clean(first.aircraft_description.clone()).as_str() {
+            "LandPlane" => "Landplane".to_string(),
+            "SeaPlane" => "Seaplane".to_string(),
+            other => other.to_string(),
+        };
+        let description = clean(first.description.clone());
+        let engine_count = clean(first.engine_count.clone());
+        let engine_type = clean(first.engine_type.clone());
+        let wtc = clean(first.wtc.clone());
+
+        let mut models: Vec<AircraftModel> = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let m = AircraftModel {
+                manufacturer: maker(r),
+                model: clean(r.model_full_name.clone()),
+            };
+            if !models
+                .iter()
+                .any(|o| o.manufacturer == m.manufacturer && o.model == m.model)
+            {
+                models.push(m);
+            }
+        }
+        let names_compact = models
+            .iter()
+            .flat_map(|m| {
+                [
+                    compact(&m.model),
+                    compact(&format!("{} {}", m.manufacturer, m.model)),
+                ]
+            })
+            .collect();
+        let iata = iata.get(&designator).cloned().unwrap_or_default();
+        let mut hay = vec![designator.clone(), description.clone()];
+        hay.extend(iata.iter().cloned());
+        hay.extend(
+            models
+                .iter()
+                .map(|m| format!("{} {}", m.manufacturer, m.model)),
+        );
+        let hay = hay.join("|").to_uppercase();
+        out.push(AircraftType {
+            designator,
+            iata,
+            models,
+            description,
+            kind,
+            engine_count,
+            engine_type,
+            wtc,
+            wtg,
+            names_compact,
+            hay,
+        });
+    }
+    out.sort_by(|a, b| a.designator.cmp(&b.designator));
+    out
+}
+
+/// OpenFlights `planes.dat`, no header: name, IATA, ICAO. Gives the IATA
+/// type codes for each ICAO designator.
+fn parse_planes(path: &Path) -> Result<HashMap<String, Vec<String>>, String> {
+    let mut rdr = reader(path, false)?;
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    for record in rdr.records() {
+        let Ok(r) = record else { continue };
+        let get = |i: usize| match r.get(i).unwrap_or("").trim() {
+            "\\N" => String::new(),
+            v => v.to_uppercase(),
+        };
+        let (iata, icao) = (get(1), get(2));
+        if iata.is_empty() || icao.is_empty() {
+            continue;
+        }
+        let codes = out.entry(icao).or_default();
+        if !codes.contains(&iata) {
+            codes.push(iata);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -908,5 +1206,85 @@ mod tests {
         assert!(rows[0].active);
         assert_eq!(rows[1].iata, "");
         assert!(!rows[1].active);
+    }
+
+    fn doc_row(designator: &str, maker: &str, model: &str, wtc: &str) -> Doc8643Row {
+        Doc8643Row {
+            designator: Some(designator.into()),
+            model_full_name: Some(model.into()),
+            manufacturer_code: Some(maker.into()),
+            description: Some("L2J".into()),
+            aircraft_description: Some("LandPlane".into()),
+            engine_count: Some("2".into()),
+            engine_type: Some("Jet".into()),
+            wtc: Some(wtc.into()),
+            wtg: None,
+        }
+    }
+
+    fn sample_types() -> Vec<AircraftType> {
+        let rows = vec![
+            doc_row("C172", "AVIONES COLOMBIA", "172", "L"),
+            doc_row("C172", "CESSNA", "172 Skyhawk", "L"),
+            doc_row("C172", "CESSNA", "172", "L"),
+            doc_row("A20N", "AIRBUS", "A-320neo", "M"),
+            doc_row("A320", "AIRBUS", "A-320", "M"),
+            doc_row("B738", "BOEING", "737-800", "M"),
+            doc_row("B738", "BOEING", "737-800", "M"),
+        ];
+        let iata = HashMap::from([("B738".to_string(), vec!["738".to_string()])]);
+        group_aircraft(rows, &iata)
+    }
+
+    #[test]
+    fn groups_doc8643_rows_by_designator() {
+        let types = sample_types();
+        let names: Vec<_> = types.iter().map(|t| t.designator.as_str()).collect();
+        assert_eq!(names, ["A20N", "A320", "B738", "C172"]);
+        let c172 = &types[3];
+        assert_eq!(c172.name(), "CESSNA 172");
+        assert_eq!(c172.models.len(), 3);
+        let b738 = &types[2];
+        assert_eq!(b738.models.len(), 1, "duplicate rows collapse");
+        assert_eq!(b738.iata, ["738"]);
+        assert_eq!(b738.kind, "Landplane");
+    }
+
+    #[test]
+    fn aircraft_search_matches_codes_and_names() {
+        let types = sample_types();
+        let best = |q: &str| {
+            let q = q.to_uppercase();
+            let c = compact(&q);
+            types
+                .iter()
+                .filter_map(|t| score_aircraft(t, &q, &c).map(|s| (s, t.designator.as_str())))
+                .max()
+                .map(|(_, d)| d)
+        };
+        assert_eq!(best("a320"), Some("A320"));
+        assert_eq!(best("A320neo"), Some("A20N"));
+        assert_eq!(best("738"), Some("B738"));
+        assert_eq!(best("737-800"), Some("B738"));
+        assert_eq!(best("skyhawk"), Some("C172"));
+        assert_eq!(best("cessna 172"), Some("C172"));
+        assert_eq!(best("ZZZZ"), None);
+    }
+
+    #[test]
+    fn parses_doc8643_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AIRCRAFT_FILE);
+        std::fs::write(
+            &path,
+            r#"[{"ModelFullName":"737-800","Description":"L2J","WTC":"M","WTG":"D","Designator":"B738","ManufacturerCode":"BOEING","ShowInPart3Only":false,"AircraftDescription":"LandPlane","EngineCount":"2","EngineType":"Jet"},
+               {"ModelFullName":"Borey","Description":"A1P","WTC":"L","WTG":null,"Designator":"BORY","ManufacturerCode":"AEROVOLGA","ShowInPart3Only":false,"AircraftDescription":"Amphibian","EngineCount":"1","EngineType":"Piston"}]"#,
+        )
+        .unwrap();
+        let types = parse_aircraft(&path, &HashMap::new()).unwrap();
+        assert_eq!(types.len(), 2);
+        assert_eq!(types[0].wtg, "D");
+        assert_eq!(types[0].wtc_label(), "Medium");
+        assert_eq!(types[1].wtg, "");
     }
 }

@@ -206,20 +206,21 @@ The weather in your OFP is frozen at dispatch, hours old by the time you start y
 
 ### Code lookup
 
-Find any airline's or airport's codes without leaving the sim. Open **Utilities → Code lookup**, pick **Airlines** or **Airports**, and type anything you know:
+Find any airline's, airport's or aircraft type's codes without leaving the sim. Open **Utilities → Code lookup**, pick **Airlines**, **Airports** or **Aircraft**, and type anything you know:
 
 - **Airlines**: ICAO, IATA, ATC callsign or name. `UAE` finds Emirates, `speedbird` finds British Airways (BAW/BA).
 - **Airports**: ICAO, IATA, GPS or local code, city or name. `lhr` finds EGLL, `lahore` finds OPLA/LHE.
+- **Aircraft**: ICAO type designator, IATA type code or model name. `32n` finds A20N (A320neo), `777-300er` finds B77W. The card shows the wake category, engines and every model ICAO files under that designator.
 
-Use **Set as airline**, **Set as departure**, **Set as arrival**, or **Set as alternate** to fill that field in your New flight draft while staying in Code lookup. Open **New flight** when you're ready to continue. Use **Find codes** on New flight to return to Code lookup with your search intact. Results also offer copy buttons, and airport results link to Charts, Wikipedia and the airport website when available.
+Use **Set as airline**, **Set as aircraft type**, **Set as departure**, **Set as arrival**, or **Set as alternate** to fill that field in your New flight draft while staying in Code lookup. Open **New flight** when you're ready to continue. Use **Find codes** on New flight to return to Code lookup with your search intact. Results also offer copy buttons, and airport results link to Charts, Wikipedia and the airport website when available.
 
-The first time, click **Download codes** (about 17 MB, including runway data for runway suggestions). If you downloaded the codes before runway data was added, click **Update codes** once to get it. The lists are saved on your computer and work offline after that. **Update codes** fetches fresh copies, and **Delete codes** removes them. They live in your cache folder: `~/.cache/wilco/codes` on Linux, `%LOCALAPPDATA%\wilco\codes` on Windows, `~/Library/Caches/wilco/codes` on macOS.
+The first time, click **Download codes** (about 19 MB, including runway data for runway suggestions). If you downloaded the codes before runway data or aircraft types were added, click **Update codes** once to get them. The lists are saved on your computer and work offline after that. **Update codes** fetches fresh copies, and **Delete codes** removes them. They live in your cache folder: `~/.cache/wilco/codes` on Linux, `%LOCALAPPDATA%\wilco\codes` on Windows, `~/Library/Caches/wilco/codes` on macOS.
 
 <p align="center">
-  <img src="docs/images/code-lookup.png" alt="wilco Code lookup: searching doha finds Hamad International (OTHH/DOH) with buttons to set it as departure, arrival or alternate, and links to Charts, Wikipedia and the website" width="820">
+  <img src="docs/images/code-lookup.png" alt="wilco Code lookup in Aircraft mode: searching 737 lists every Boeing 737 type with its ICAO and IATA codes, and the B37M card shows the wake category, engines, RECAT group, its models and a button to set it as the aircraft type" width="820">
 </p>
 
-Airport and runway data comes from [OurAirports](https://ourairports.com) (public domain) and airline data from [OpenFlights](https://openflights.org/data) (ODbL). OpenFlights is no longer actively updated, so very new or renamed airlines may be missing.
+Airport and runway data comes from [OurAirports](https://ourairports.com) (public domain) airline data from [OpenFlights](https://openflights.org/data) (ODbL), and aircraft types from [ICAO Doc 8643](https://www.icao.int/publications/DOC8643/Pages/Search.aspx), with IATA type codes from OpenFlights. OpenFlights is no longer actively updated, so very new or renamed airlines may be missing.
 
 ---
 

@@ -549,6 +549,30 @@ impl Wilco {
                     .map(Message::Lookup),
             );
         }
+        // WILCO_START_TAB=codes opens Code lookup; WILCO_DEMO_LOOKUP=mode:query
+        // (airlines, airports or aircraft) presets a search, for screenshots.
+        #[cfg(debug_assertions)]
+        if std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "codes") {
+            app.tab = Tab::Utility(Utility::Codes);
+            app.utilities_open = true;
+            if let Some((mode, query)) = std::env::var("WILCO_DEMO_LOOKUP")
+                .ok()
+                .as_deref()
+                .and_then(|v| v.split_once(':'))
+            {
+                app.lookup.mode = match mode {
+                    "airports" => crate::lookup::Mode::Airports,
+                    "aircraft" => crate::lookup::Mode::Aircraft,
+                    _ => crate::lookup::Mode::Airlines,
+                };
+                app.lookup.query = query.to_string();
+            }
+            tasks_pending.push(
+                app.lookup
+                    .update(crate::lookup::Msg::Shown)
+                    .map(Message::Lookup),
+            );
+        }
 
         let mut tasks = vec![];
         tasks.append(&mut tasks_pending);
@@ -966,9 +990,10 @@ impl Wilco {
                     crate::lookup::Msg::Downloaded(Ok(db)) => Some((
                         LogKind::Good,
                         format!(
-                            "Code lookup: {} airports and {} airlines downloaded.",
+                            "Code lookup: {} airports, {} airlines and {} aircraft types downloaded.",
                             db.airports.len(),
-                            db.airlines.len()
+                            db.airlines.len(),
+                            db.aircraft.len()
                         ),
                     )),
                     crate::lookup::Msg::Downloaded(Err(e)) => {
