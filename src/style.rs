@@ -37,14 +37,17 @@ pub const LAMP_OFF: Color = rgb!(0x4a, 0x55, 0x63);
 /// 4.5:1 against white chart paper and 4.2:1 against the dark well.
 pub const OWNSHIP: Color = rgb!(0xd0, 0x34, 0x9c);
 
-/// The bundled UI face. Named explicitly everywhere: `Font::DEFAULT` is the
-/// *generic* sans-serif, which each OS resolves to its own font, and some of
-/// those have no arrow glyph (the tofu boxes in route names and the log).
-pub const UI: Font = Font::with_name("Fira Sans");
-/// Values that change while you watch (live position, speed, progress,
-/// log timestamps). A true monospace keeps every digit one width so the
-/// readout does not shimmy as it updates.
-pub const NUMERIC: Font = Font::MONOSPACE;
+/// B612, the typeface Airbus and ENAC drew for cockpit displays, bundled so
+/// every OS renders the same face. Named explicitly everywhere: `Font::DEFAULT`
+/// is the *generic* sans-serif, which each OS resolves to its own font.
+pub const UI: Font = Font::with_name("B612");
+/// B612 Mono, for values that change while you watch (live position, speed,
+/// progress, log timestamps) and for codes and idents. Every glyph is one
+/// width, so a readout does not shimmy as it updates.
+pub const NUMERIC: Font = Font::with_name("B612 Mono");
+
+pub const UI_BYTES: &[u8] = include_bytes!("../assets/fonts/B612-Regular.ttf");
+pub const NUMERIC_BYTES: &[u8] = include_bytes!("../assets/fonts/B612Mono-Regular.ttf");
 
 /// Chart category accents. GEO green, warning amber and error red are taken,
 /// so these stay clear of them.

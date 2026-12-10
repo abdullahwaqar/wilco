@@ -312,7 +312,7 @@ async fn wait_for_code(listener: &tokio::net::TcpListener, state: &str) -> Resul
             ),
         };
         let body = format!(
-            "<!doctype html><meta charset=utf-8><title>wilco</title><body style=\"font:16px system-ui;background:#0a0f14;color:#dce6f0;display:grid;place-items:center;height:100vh;margin:0\"><p>{page}</p>"
+            "<!doctype html><meta charset=utf-8><title>wilco</title><body style=\"font:16px 'B612',system-ui,sans-serif;background:#0a0f14;color:#dce6f0;display:grid;place-items:center;height:100vh;margin:0\"><p>{page}</p>"
         );
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

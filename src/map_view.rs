@@ -2,6 +2,7 @@
 //! over the map, and a readout of the aircraft underneath.
 
 use iced::alignment::Vertical;
+use iced::widget::text::Wrapping;
 use iced::widget::{button, checkbox, column, container, pick_list, row, slider, text, Row, Space};
 use iced::{Color, Element, Length};
 
@@ -132,12 +133,14 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
             readout_value("HDG", format!("{:03.0}°", fix.heading.rem_euclid(360.0))),
             readout_value("POS", format_position(fix.lat, fix.lon)),
         ]
-        .spacing(18)
+        .spacing(14)
         .align_y(Vertical::Center)
         .into(),
     };
 
-    let mut legend = row![].spacing(14).align_y(Vertical::Center);
+    // Tight enough that readout, legend and button share one line in B612
+    // at the default window width.
+    let mut legend = row![].spacing(10).align_y(Vertical::Center);
     if let Some(label) = &state.route_label {
         legend = legend.push(key(live_map::ROUTE_COLOUR, label.clone()));
     }
@@ -161,10 +164,14 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
         readout,
         Space::new().width(Length::Fill).height(Length::Shrink),
         legend,
-        button(text("Clear track").size(size::SMALL))
-            .style(style::ghost)
-            .padding(style::pad(4.0, 8.0))
-            .on_press_maybe(state.has_track().then_some(Message::Map(Msg::ClearTrack))),
+        button(
+            text("Clear track")
+                .size(size::SMALL)
+                .wrapping(Wrapping::None)
+        )
+        .style(style::ghost)
+        .padding(style::pad(4.0, 8.0))
+        .on_press_maybe(state.has_track().then_some(Message::Map(Msg::ClearTrack))),
     ]
     .spacing(12)
     .align_y(Vertical::Center);
@@ -208,7 +215,7 @@ fn centred<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message>
 }
 
 fn tool_button(label: &'static str, on_press: Option<Message>) -> Element<'static, Message> {
-    button(text(label).size(size::SMALL))
+    button(text(label).size(size::SMALL).wrapping(Wrapping::None))
         .style(style::secondary)
         .padding(style::pad(5.0, 10.0))
         .on_press_maybe(on_press)
@@ -223,7 +230,10 @@ fn key(colour: Color, label: String) -> Element<'static, Message> {
                 .height(Length::Fixed(3.0))
         )
         .style(style::swatch(colour)),
-        text(label).size(size::CAPTION).color(style::SUBTLE),
+        text(label)
+            .size(size::CAPTION)
+            .color(style::SUBTLE)
+            .wrapping(Wrapping::None),
     ]
     .spacing(6)
     .align_y(Vertical::Center)
@@ -288,7 +298,7 @@ fn charts_row(state: &State) -> Option<Element<'_, Message>> {
                     .style(style::chip(false))
                     .padding(style::pad(4.0, 8.0))
                     .on_press(Message::Map(Msg::FocusChart(id.to_string()))),
-                button(text("×").size(size::SMALL))
+                button(text("×").size(size::SMALL).wrapping(Wrapping::None))
                     .style(style::ghost)
                     .padding(style::pad(4.0, 6.0))
                     .on_press(Message::Map(Msg::RemoveChart(id.to_string()))),
@@ -349,10 +359,14 @@ fn vatsim_status(state: &State) -> Element<'_, Message> {
         .align_y(Vertical::Center);
     if s.area > 0 {
         out = out.push(
-            button(text(format!("{} centre", s.area)).size(size::CAPTION))
-                .style(style::chip(layer.selection == Some(Selection::Centres)))
-                .padding(style::pad(2.0, 8.0))
-                .on_press(Message::Map(Msg::Select(Selection::Centres))),
+            button(
+                text(format!("{} centre", s.area))
+                    .size(size::CAPTION)
+                    .wrapping(Wrapping::None),
+            )
+            .style(style::chip(layer.selection == Some(Selection::Centres)))
+            .padding(style::pad(2.0, 8.0))
+            .on_press(Message::Map(Msg::Select(Selection::Centres))),
         );
     }
     out.into()

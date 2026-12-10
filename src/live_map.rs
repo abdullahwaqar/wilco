@@ -405,6 +405,8 @@ impl State {
     fn boot(&mut self) -> Task<Msg> {
         match MapWidgetSystem::boot(self.style.config()) {
             Ok((mut map, task)) => {
+                // Map labels are idents, callsigns and distances: the data face.
+                map.set_font(style::NUMERIC);
                 self.generation += 1;
                 self.widget = map.request_new_widget();
                 // Somewhere sensible until there is an aircraft or a route.

@@ -4,7 +4,7 @@
 
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineDash, Path, Stroke, Text};
-use iced::widget::text::LineHeight;
+use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{
     button, checkbox, column, container, row, scrollable, text, text_input, Column, Row, Space,
 };
@@ -213,7 +213,10 @@ fn chip<'a>(icon: Icon, label: String, colour: Color) -> Element<'a, Msg> {
     container(
         row![
             icons::view::<Msg>(icon, colour, 15.0),
-            text(label).size(size::BODY).color(style::TEXT),
+            text(label)
+                .size(size::BODY)
+                .color(style::TEXT)
+                .wrapping(Wrapping::None),
         ]
         .spacing(7)
         .align_y(Vertical::Center),
@@ -548,10 +551,15 @@ fn note<'a>(message: impl Into<String>, colour: Color) -> Element<'a, Msg> {
 }
 
 fn badge<'a>(label: String, colour: Color) -> Element<'a, Msg> {
-    container(text(label).size(size::SMALL).color(colour))
-        .style(style::badge(colour))
-        .padding(style::pad(2.0, 6.0))
-        .into()
+    container(
+        text(label)
+            .size(size::SMALL)
+            .color(colour)
+            .wrapping(Wrapping::None),
+    )
+    .style(style::badge(colour))
+    .padding(style::pad(2.0, 6.0))
+    .into()
 }
 
 fn atis_panel<'a>(

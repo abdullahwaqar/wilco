@@ -2,7 +2,7 @@
 //! per leg, remarks, then the hand-off to SimBrief and the network prefile.
 
 use iced::alignment::Vertical;
-use iced::widget::text::LineHeight;
+use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{
     button, column, container, row, scrollable, text, text_input, Column, Row, Space,
 };
@@ -506,7 +506,7 @@ fn components(c: &Candidate) -> String {
 fn runway_chips<'a>(ranked: &[Candidate], picked: Option<&str>, leg: Leg) -> Element<'a, Msg> {
     let mut chips = Row::new().spacing(6).align_y(Vertical::Center);
     chips = chips.push(
-        button(text("Auto").size(size::SMALL))
+        button(text("Auto").size(size::SMALL).wrapping(Wrapping::None))
             .style(style::chip(picked.is_none()))
             .padding(style::pad(6.0, 10.0))
             .on_press(Msg::Runway(leg, None)),
@@ -712,7 +712,7 @@ fn watch_line<'a>(state: &'a State, ctx: &Ctx<'a>) -> Option<Element<'a, Msg>> {
     .align_y(Vertical::Center);
     if stop {
         line = line.push(
-            button(text("Stop").size(size::SMALL))
+            button(text("Stop").size(size::SMALL).wrapping(Wrapping::None))
                 .style(style::ghost)
                 .padding(style::pad(4.0, 8.0))
                 .on_press(Msg::StopWatch),
@@ -722,8 +722,13 @@ fn watch_line<'a>(state: &'a State, ctx: &Ctx<'a>) -> Option<Element<'a, Msg>> {
 }
 
 fn badge(label: String, colour: Color) -> Element<'static, Msg> {
-    container(text(label).size(size::SMALL).color(colour))
-        .style(style::badge(colour))
-        .padding(style::pad(2.0, 6.0))
-        .into()
+    container(
+        text(label)
+            .size(size::SMALL)
+            .color(colour)
+            .wrapping(Wrapping::None),
+    )
+    .style(style::badge(colour))
+    .padding(style::pad(2.0, 6.0))
+    .into()
 }

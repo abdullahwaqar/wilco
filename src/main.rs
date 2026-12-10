@@ -39,6 +39,8 @@ fn main() -> iced::Result {
     iced::application(Wilco::new, Wilco::update, Wilco::view)
         .title(Wilco::title)
         .theme(Wilco::theme)
+        .font(style::UI_BYTES)
+        .font(style::NUMERIC_BYTES)
         .font(icons::FONT_BYTES)
         .default_font(style::UI)
         .subscription(Wilco::subscription)
