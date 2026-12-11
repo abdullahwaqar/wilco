@@ -1710,6 +1710,13 @@ impl Wilco {
                 Task::none()
             }
 
+            Message::Charts(crate::charts::Msg::Procedure(wanted)) => {
+                self.tab = Tab::Charts;
+                self.page = Page::Main;
+                self.charts
+                    .update(crate::charts::Msg::Procedure(wanted))
+                    .map(Message::Charts)
+            }
             Message::Charts(crate::charts::Msg::OverlayOnMap) => {
                 let Some(source) = self.charts.overlay_source() else {
                     return Task::none();

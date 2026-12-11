@@ -107,7 +107,7 @@ A clean, readable one-page summary of your whole flight (route, fuel, weights, w
 
 A native, paginated version of the OFP, laid out like the real SimBrief pages instead of one long scroll. Flip through it with Prev/Next the way you'd flip through a paper flight plan:
 
-1. **General & route** — callsign, aircraft, ETD/ETA, dep/arr/altn, runways, SID/STAR, cruise, cost index, full route string.
+1. **General & route** — callsign, aircraft, ETD/ETA, dep/arr/altn, runways, SID/STAR, cruise, cost index, full route string. **SID chart** / **STAR chart** open the matching ChartFox chart.
 2. **Weights & fuel** — ZFW/TOW/LDW, OEW/payload/cargo/pax, the full fuel breakdown, block/ramp total.
 3. **Weather** — dep/arr/altn METAR and TAF, decoded into plain-English wind, visibility, ceiling, and category chips.
 4. **Vertical profile** — a climb/cruise/descent chart built from SimBrief's navlog, with every waypoint marked and top-of-climb/top-of-descent called out.
@@ -137,6 +137,7 @@ Airport charts from [ChartFox](https://chartfox.org), the free community chart i
 2. Type an airport (or tap DEP / ARR / ALTN from your loaded plan) and pick a chart. Charts marked **GEO** can show your aircraft.
    - Narrow the list with the **GND / SID / STAR / APP / REF** tabs or **GEO only**, or search by name, runway or type (`27L ils`). Enter opens the first match.
    - Approaches are tagged with their runway and sorted by it.
+   - From the OFP Briefing, **SID chart** and **STAR chart** jump straight here and open the chart for your filed procedure, preferring the one for your runway. If no chart name matches, the list is narrowed to SIDs or STARs to pick from.
 3. Tick **Show my aircraft on charts**. wilco listens to X-Plane over UDP (port 49000, on by default in X-Plane 11 and 12). Nothing to install in the sim.
 
 Running X-Plane on another PC? Put that PC's IP in **sim address** and allow UDP 49000 through its firewall.

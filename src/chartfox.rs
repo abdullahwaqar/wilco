@@ -590,6 +590,12 @@ impl ChartEntry {
                 })
         })
     }
+
+    /// True when `word`, already through `search_text`, is a whole word of
+    /// the chart's searchable text.
+    fn has_word(&self, word: &str) -> bool {
+        !word.is_empty() && self.haystack.split(' ').any(|w| w == word)
+    }
 }
 
 /// Folds case, punctuation, spacing and leading zeros so "RWY09L", "rwy 9l"
@@ -676,6 +682,57 @@ pub fn sort_charts(charts: &mut [ChartEntry]) {
             natural_key(&c.name),
         )
     });
+}
+
+/// The chart for a flight plan's SID or STAR, e.g. "BPK7F" off runway "27R".
+///
+/// Charts name procedures every which way: "SID BPK 7F, 7G", "BPK 7F/7G
+/// RWY 27R", "TRUKN TWO (RNAV)". The waypoint part of the ident (or the
+/// "7F" designator on its own) has to appear; the designator, its number
+/// spelled out, and the runway each make a chart a better pick. Ties go to
+/// the first chart in list order.
+pub fn procedure_chart<'a>(
+    charts: &'a [ChartEntry],
+    category: Category,
+    ident: &str,
+    runway: &str,
+) -> Option<&'a ChartEntry> {
+    const WORDS: [&str; 10] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    ];
+    let ident = ident.trim().to_ascii_uppercase();
+    let split = ident.find(|c: char| c.is_ascii_digit())?;
+    let (base, rest) = ident.split_at(split);
+    if base.len() < 2 || !base.chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let base = search_text(base);
+    let designator = search_text(rest);
+    let number = rest.chars().next()?.to_digit(10)? as usize;
+    let spelled = WORDS[number];
+    let runway = search_text(runway.trim_start_matches(|c: char| !c.is_ascii_digit()));
+
+    charts
+        .iter()
+        .filter(|c| c.category == category)
+        .filter_map(|c| {
+            let named = c.has_word(&base);
+            let exact = c.has_word(&designator);
+            // A bare "2" could be anything; "7F" on its own is telling.
+            let telling = exact && designator.contains(|c: char| c.is_ascii_alphabetic());
+            if !named && !telling {
+                return None;
+            }
+            let score = 4 * named as u8
+                + 3 * exact as u8
+                + (!exact && c.has_word(spelled)) as u8
+                + (!runway.is_empty() && c.has_word(&runway)) as u8;
+            Some((score, c))
+        })
+        // max_by_key keeps the last of equals; reverse so the first wins.
+        .rev()
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, c)| c)
 }
 
 /// ChartFox passes some source credits through HTML-escaped (`&#169; NATS`).
@@ -985,6 +1042,36 @@ fn rasterize_pdf(bytes: Vec<u8>, page_index: u32) -> Result<(u32, u32, Vec<u8>),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn procedure_finds_its_chart() {
+        use Category::*;
+        let entry = |id: &str, name: &str, category| {
+            ChartEntry::new(id.into(), name.into(), String::new(), category, false)
+        };
+        let charts = vec![
+            entry("1", "SID BPK 7F, 7G", Departure),
+            entry("2", "SID CPT 3F, 3G", Departure),
+            entry("3", "SID DET 2F RWY 27R", Departure),
+            entry("4", "SID DET 2J RWY 09L", Departure),
+            entry("5", "TRUKN TWO (RNAV)", Departure),
+            entry("6", "STAR BIG 2E", Arrival),
+            entry("7", "ILS RWY 27R", Approach),
+        ];
+        let pick =
+            |cat, ident, rwy| procedure_chart(&charts, cat, ident, rwy).map(|c| c.id.as_str());
+        assert_eq!(pick(Departure, "BPK7F", "27R"), Some("1"));
+        assert_eq!(pick(Departure, "CPT3G", "—"), Some("2"));
+        assert_eq!(pick(Departure, "DET2J", "09L"), Some("4"));
+        assert_eq!(pick(Departure, "DET2F", "27R"), Some("3"));
+        assert_eq!(pick(Departure, "TRUKN2", "28L"), Some("5"));
+        assert_eq!(pick(Arrival, "BIG2E", "27R"), Some("6"));
+        // Wrong category, unknown procedure, or no procedure at all.
+        assert_eq!(pick(Arrival, "BPK7F", "27R"), None);
+        assert_eq!(pick(Departure, "LAM3A", "27R"), None);
+        assert_eq!(pick(Departure, "—", "27R"), None);
+        assert_eq!(pick(Arrival, "NONE", "27R"), None);
+    }
 
     #[test]
     fn credits_lose_html_escapes() {
