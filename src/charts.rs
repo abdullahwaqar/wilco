@@ -59,6 +59,15 @@ impl Default for Camera {
     }
 }
 
+/// A flight plan's SID or STAR to find and open, from the briefing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Procedure {
+    pub icao: String,
+    pub category: Category,
+    pub ident: String,
+    pub runway: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Link {
     Off,
@@ -87,6 +96,9 @@ pub enum Msg {
     /// Enter in the search box.
     OpenFirst,
     Select(ChartEntry),
+    /// Lists the procedure's airport if needed, then opens its chart.
+    /// Handled by the app first, which switches to this tab.
+    Procedure(Procedure),
     Loaded(Result<Arc<ChartLoad>, String>),
 
     Camera(Camera),
@@ -144,6 +156,8 @@ pub struct State {
 
     pub selected: Option<String>,
     pub loading: Option<String>,
+    /// Waiting on its airport's chart list.
+    pending: Option<Procedure>,
     pub open: Option<Open>,
 
     pub camera: Camera,
@@ -190,6 +204,7 @@ impl State {
             filter: Filter::default(),
             selected: None,
             loading: None,
+            pending: None,
             open: None,
             camera: Camera::default(),
             follow: false,
@@ -419,10 +434,13 @@ impl State {
                 self.filter = Filter::default();
                 self.open = None;
                 self.selected = None;
+                self.pending = None;
                 Task::none()
             }
 
             Msg::Icao(value) => {
+                // Typing another airport means the user moved on.
+                self.pending = None;
                 self.icao = value
                     .chars()
                     .filter(char::is_ascii_alphanumeric)
@@ -464,9 +482,19 @@ impl State {
                         if self.list.is_empty() {
                             self.error = Some(format!("ChartFox has no charts for {}.", list.icao));
                         }
+                        if let Some(wanted) = self.pending.take() {
+                            if wanted.icao != list.icao {
+                                // An older search finished first; ask again.
+                                return self.update(Msg::Procedure(wanted));
+                            }
+                            return Task::batch([list_top(), self.open_procedure(wanted)]);
+                        }
                         return list_top();
                     }
-                    Err(e) => self.fail(e),
+                    Err(e) => {
+                        self.pending = None;
+                        self.fail(e);
+                    }
                 }
                 Task::none()
             }
@@ -504,6 +532,22 @@ impl State {
                     chartfox::load_chart(self.client_id.clone(), token, entry),
                     |r| Msg::Loaded(r.map(Arc::new)),
                 )
+            }
+            Msg::Procedure(wanted) => {
+                if self.list_icao == wanted.icao && !self.list.is_empty() {
+                    return Task::batch([list_top(), self.open_procedure(wanted)]);
+                }
+                self.icao = wanted.icao.clone();
+                self.pending = Some(wanted);
+                // Busy: the running search's answer re-asks. Signed out:
+                // signing in searches `icao`, which picks this up.
+                if self.list_busy || !self.signed_in() {
+                    if !self.signed_in() {
+                        self.error = Some("Sign in to ChartFox first.".into());
+                    }
+                    return Task::none();
+                }
+                self.update(Msg::Search)
             }
             Msg::Loaded(outcome) => {
                 match outcome {
@@ -667,6 +711,31 @@ impl State {
                 Task::none()
             }
             Msg::OverlayOnMap => Task::none(),
+        }
+    }
+
+    /// Opens the procedure's chart from the current list and narrows the
+    /// list to its kind, or says why it could not.
+    fn open_procedure(&mut self, wanted: Procedure) -> Task<Msg> {
+        self.filter = Filter {
+            category: Some(wanted.category),
+            ..Filter::default()
+        };
+        match chartfox::procedure_chart(&self.list, wanted.category, &wanted.ident, &wanted.runway)
+        {
+            Some(entry) => {
+                let entry = entry.clone();
+                self.update(Msg::Select(entry))
+            }
+            None => {
+                self.error = Some(format!(
+                    "No {} chart at {} matches {}. Pick it from the list.",
+                    wanted.category.short(),
+                    wanted.icao,
+                    wanted.ident
+                ));
+                Task::none()
+            }
         }
     }
 

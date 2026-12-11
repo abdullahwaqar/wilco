@@ -11,6 +11,7 @@ use crate::app::{
     LogLine, Message, NoticeKind, Page, Prompt, Tab, TargetScan, Utility, Wilco, AIRAC_LOG_ID,
     APP_VERSION, DOCUMENT_PAGES, LOG_ID,
 };
+use crate::chartfox::Category;
 use crate::formats::FORMATS;
 use crate::icons::{self, Icon};
 use crate::style::{self, size};
@@ -934,6 +935,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
                     briefing.dep_name.as_deref(),
                     &briefing.dep_rwy,
                     ("SID", &briefing.sid),
+                    Category::Departure,
                 ),
                 icons::arrival_bound_plane(style::CYAN),
                 route_airport(
@@ -942,6 +944,7 @@ fn ofp_tab(app: &Wilco) -> Element<'_, Message> {
                     briefing.arr_name.as_deref(),
                     &briefing.arr_rwy,
                     ("STAR", &briefing.star),
+                    Category::Arrival,
                 ),
             ]
             .spacing(10)
@@ -2138,6 +2141,7 @@ fn route_airport<'a>(
     name: Option<&'a str>,
     runway: &'a str,
     (procedure_label, procedure): (&'static str, &'a str),
+    category: Category,
 ) -> Element<'a, Message> {
     let mut airport = column![
         eyebrow(label),
@@ -2148,22 +2152,39 @@ fn route_airport<'a>(
         airport = airport.push(text(name).size(size::BODY).color(style::SUBTLE));
     }
 
-    container(
-        column![
-            airport,
-            row![
-                route_detail("Runway", runway),
-                route_detail(procedure_label, procedure),
-            ]
-            .spacing(16)
-            .wrap(),
-        ]
-        .spacing(12),
-    )
-    .style(style::strip)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
+    let mut details = row![
+        route_detail("Runway", runway),
+        route_detail(procedure_label, procedure),
+    ]
+    .spacing(16)
+    .align_y(Vertical::Bottom);
+    // "—", "NONE" and "DCT" have no chart.
+    if procedure.chars().any(|c| c.is_ascii_digit()) {
+        details = details.push(
+            button(btn_label(
+                Icon::Map,
+                &format!("{procedure_label} chart"),
+                style::MUTED,
+                size::BODY,
+            ))
+            .style(style::secondary)
+            .padding(style::pad(6.0, 10.0))
+            .on_press(Message::Charts(crate::charts::Msg::Procedure(
+                crate::charts::Procedure {
+                    icao: icao.trim().to_ascii_uppercase(),
+                    category,
+                    ident: procedure.to_string(),
+                    runway: runway.to_string(),
+                },
+            ))),
+        );
+    }
+
+    container(column![airport, details.wrap()].spacing(12))
+        .style(style::strip)
+        .padding(12)
+        .width(Length::Fill)
+        .into()
 }
 
 fn route_detail<'a>(label: &'static str, value: &'a str) -> Element<'a, Message> {
