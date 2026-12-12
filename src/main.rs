@@ -23,11 +23,14 @@ mod ofp;
 mod paths;
 mod planner;
 mod planner_view;
+mod radar_symbols;
 mod simbrief;
 mod style;
+mod tile_style;
 mod traffic;
 mod traffic_view;
 mod vatsim;
+mod vatspy;
 mod views;
 mod xplane;
 
