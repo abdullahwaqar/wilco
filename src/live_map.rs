@@ -34,6 +34,7 @@ use crate::navaids::{self, Navaid};
 use crate::style;
 use crate::traffic::{self, Layer};
 use crate::vatsim::{self, Traffic};
+use crate::vatspy::{self, Spy};
 use crate::xplane::Fix;
 
 /// Tile servers ask for a user agent that names the application and a way to
@@ -55,9 +56,6 @@ const TRACK_POINTS: usize = 20_000;
 
 /// The aircraft symbol is pre-rotated in steps of this many degrees.
 const HEADING_STEP: f64 = 5.0;
-/// Side of every rendered symbol bitmap. map_iced draws way points 24 px
-/// wide; twice that keeps them crisp on high-DPI screens.
-const SYMBOL_PX: u32 = 48;
 
 /// Radius shown around the aircraft when centring on it.
 const AROUND_AIRCRAFT_M: f64 = 15_000.0;
@@ -113,7 +111,7 @@ pub struct PreparedChart {
     south_east: (f64, f64),
 }
 
-/// Free tile sources that need no API key.
+/// Map styles from tile sources that need no API key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MapStyle {
     Standard,
@@ -121,16 +119,14 @@ pub enum MapStyle {
     #[default]
     Dark,
     Light,
-    Voyager,
     Topographic,
 }
 
 impl MapStyle {
-    pub const ALL: [MapStyle; 5] = [
+    pub const ALL: [MapStyle; 4] = [
         MapStyle::Standard,
         MapStyle::Dark,
         MapStyle::Light,
-        MapStyle::Voyager,
         MapStyle::Topographic,
     ];
 
@@ -138,9 +134,8 @@ impl MapStyle {
     pub fn key(self) -> &'static str {
         match self {
             MapStyle::Standard => "osm",
-            MapStyle::Dark => "carto-dark",
-            MapStyle::Light => "carto-light",
-            MapStyle::Voyager => "carto-voyager",
+            MapStyle::Dark => "osm-dark",
+            MapStyle::Light => "osm-light",
             MapStyle::Topographic => "opentopomap",
         }
     }
@@ -174,37 +169,55 @@ impl MapStyle {
     }
 
     pub fn from_key(key: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|s| s.key() == key)
-            .unwrap_or_default()
+        match key {
+            // The CARTO styles these replace; they now need an API key.
+            "carto-dark" => MapStyle::Dark,
+            "carto-light" => MapStyle::Light,
+            "carto-voyager" => MapStyle::Standard,
+            _ => Self::ALL
+                .into_iter()
+                .find(|s| s.key() == key)
+                .unwrap_or_default(),
+        }
     }
 
     fn config(self) -> TileCacheConfig {
-        let carto = |path: &str| TileSource::FullyConstructed {
-            start_url: format!("https://basemaps.cartocdn.com/{path}/"),
-            end_url: String::new(),
+        let osm = || TileSource::OpenStreetMap {
             user_agent: USER_AGENT.to_string(),
-            copyright_text: "© OpenStreetMap contributors © CARTO".to_string(),
         };
-        let source = match self {
-            MapStyle::Standard => TileSource::OpenStreetMap {
-                user_agent: USER_AGENT.to_string(),
-            },
-            MapStyle::Dark => carto("dark_all"),
-            MapStyle::Light => carto("light_all"),
-            MapStyle::Voyager => carto("rastertiles/voyager"),
-            MapStyle::Topographic => TileSource::FullyConstructed {
-                start_url: "https://tile.opentopomap.org/".to_string(),
-                end_url: String::new(),
-                user_agent: USER_AGENT.to_string(),
-                copyright_text: "© OpenStreetMap contributors, SRTM · © OpenTopoMap (CC-BY-SA)"
-                    .to_string(),
-            },
+        let (source, folder) = match self {
+            // Recoloured as they are decoded, so all three share OSM's tiles.
+            MapStyle::Standard | MapStyle::Dark | MapStyle::Light => (osm(), "osm"),
+            MapStyle::Topographic => (
+                TileSource::FullyConstructed {
+                    start_url: "https://tile.opentopomap.org/".to_string(),
+                    end_url: String::new(),
+                    user_agent: USER_AGENT.to_string(),
+                    copyright_text: "© OpenStreetMap contributors, SRTM · © OpenTopoMap (CC-BY-SA)"
+                        .to_string(),
+                },
+                "opentopomap",
+            ),
         };
-        // Each style gets its own folder; mixed tiles would be a patchwork.
-        let dir = ["wilco", "tiles", self.key()].iter().collect();
-        TileCacheConfig::new(source, CachingDirectory::CacheDirectory(dir), CACHE_BYTES)
+        let dir = ["wilco", "tiles", folder].iter().collect();
+        let config =
+            TileCacheConfig::new(source, CachingDirectory::CacheDirectory(dir), CACHE_BYTES);
+        match self {
+            MapStyle::Dark => config.with_pixel_filter(crate::tile_style::dark),
+            MapStyle::Light => config.with_pixel_filter(crate::tile_style::light),
+            _ => config,
+        }
+    }
+}
+
+/// Deletes the tile folders of the retired CARTO styles: since CARTO wants
+/// an API key, all they hold is its "API KEY REQUIRED" placeholder.
+fn forget_carto_tiles() {
+    let Some(cache) = dirs::cache_dir() else {
+        return;
+    };
+    for style in ["carto-dark", "carto-light", "carto-voyager"] {
+        let _ = std::fs::remove_dir_all(cache.join("wilco").join("tiles").join(style));
     }
 }
 
@@ -214,7 +227,6 @@ impl fmt::Display for MapStyle {
             MapStyle::Standard => "Standard (OSM)",
             MapStyle::Dark => "Dark",
             MapStyle::Light => "Light",
-            MapStyle::Voyager => "Voyager",
             MapStyle::Topographic => "Topographic",
         })
     }
@@ -255,6 +267,10 @@ pub enum Msg {
     /// Time for a fresh VATSIM feed.
     VatsimRefresh,
     VatsimLoaded(Result<Arc<Traffic>, String>),
+    /// FIR, UIR and approach boundaries for the VATSIM layer.
+    SpyLoaded(Result<Arc<Spy>, String>),
+    /// Colour VATSIM aircraft by flight phase.
+    PhaseColours(bool),
     /// Move the VATSIM aircraft on to where they should be by now.
     VatsimTick,
     /// Open the info panel on something (from a list in the panel).
@@ -317,7 +333,13 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(style: MapStyle, show_fixes: bool, show_navaids: bool, show_vatsim: bool) -> Self {
+    pub fn new(
+        style: MapStyle,
+        show_fixes: bool,
+        show_navaids: bool,
+        show_vatsim: bool,
+        phase_colours: bool,
+    ) -> Self {
         Self {
             map: None,
             widget: 0,
@@ -347,7 +369,7 @@ impl State {
             navaid_count: 0,
             charts: Vec::new(),
             chart_opacity: CHART_OPACITY,
-            traffic: Layer::new(show_vatsim),
+            traffic: Layer::new(show_vatsim, phase_colours),
         }
     }
 
@@ -388,11 +410,17 @@ impl State {
     }
 
     fn fetch_vatsim(&mut self, force: bool) -> Task<Msg> {
-        if self.traffic.start_fetch(force) {
+        let spy = if self.traffic.start_spy() {
+            Task::perform(vatspy::load(), Msg::SpyLoaded)
+        } else {
+            Task::none()
+        };
+        let feed = if self.traffic.start_fetch(force) {
             Task::perform(vatsim::fetch(), Msg::VatsimLoaded)
         } else {
             Task::none()
-        }
+        };
+        Task::batch([spy, feed])
     }
 
     fn sync_traffic(&mut self) {
@@ -403,6 +431,10 @@ impl State {
     }
 
     fn boot(&mut self) -> Task<Msg> {
+        if self.generation == 0 {
+            // Off the UI thread; best effort, the folders are tiny.
+            std::thread::spawn(forget_carto_tiles);
+        }
         match MapWidgetSystem::boot(self.style.config()) {
             Ok((mut map, task)) => {
                 // Map labels are idents, callsigns and distances: the data face.
@@ -548,6 +580,14 @@ impl State {
             Msg::VatsimRefresh => return self.fetch_vatsim(true),
             Msg::VatsimLoaded(result) => {
                 self.traffic.loaded(result);
+                self.sync_traffic();
+            }
+            Msg::SpyLoaded(result) => {
+                self.traffic.spy_loaded(result);
+                self.sync_traffic();
+            }
+            Msg::PhaseColours(on) => {
+                self.traffic.phase_colours = on;
                 self.sync_traffic();
             }
             Msg::VatsimTick => {
@@ -1245,117 +1285,17 @@ pub fn aircraft_png(heading: f64) -> Vec<u8> {
     polygon_png(&poly, 0.5, style::OWNSHIP, HALO, 1.6)
 }
 
-/// The aircraft silhouette rotated to `heading`, `size` across the bitmap
-/// (0.85 is the ownship), for the VATSIM layer.
-pub(crate) fn aircraft_shape_png(
-    heading: f64,
-    size: f64,
-    fill: Color,
-    rim: Color,
-    rim_px: f64,
-) -> Vec<u8> {
-    let (s, c) = heading.to_radians().sin_cos();
-    let k = size * 2.0 / 18.2;
-    let poly: Vec<(f64, f64)> = AIRCRAFT
-        .iter()
-        .map(|&(x, y)| {
-            let (dx, dy) = ((x - 12.0) * k, (y - 11.0) * k);
-            (dx * c - dy * s, dx * s + dy * c)
-        })
-        .collect();
-    polygon_png(&poly, 0.5, fill, rim, rim_px)
-}
-
-/// A square badge, for staffed airports.
-pub(crate) fn square_png(size: f64, fill: Color, rim: Color) -> Vec<u8> {
-    polygon_png(&regular(4, 45.0), size, fill, rim, 1.1)
-}
-
 /// Rasterises `unit` (coordinates in −1..1, y down) scaled by `size` (1.0
 /// fills the bitmap) with a `rim` of `rim_px` screen pixels around a `fill`
 /// body.
 fn polygon_png(unit: &[(f64, f64)], size: f64, fill: Color, rim: Color, rim_px: f64) -> Vec<u8> {
-    let n = SYMBOL_PX as f64;
-    let poly: Vec<(f64, f64)> = unit
-        .iter()
-        .map(|&(x, y)| (n / 2.0 + x * size * n, n / 2.0 + y * size * n))
-        .collect();
-    // The bitmap is drawn 24 px wide.
-    let halo = n / 24.0 * rim_px;
-
-    const SS: usize = 4;
-    let mut rgba = Vec::with_capacity((SYMBOL_PX * SYMBOL_PX * 4) as usize);
-    for py in 0..SYMBOL_PX {
-        for px in 0..SYMBOL_PX {
-            let (mut body, mut ring) = (0usize, 0usize);
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let x = px as f64 + (sx as f64 + 0.5) / SS as f64;
-                    let y = py as f64 + (sy as f64 + 0.5) / SS as f64;
-                    if inside(&poly, x, y) {
-                        body += 1;
-                    } else if edge_distance(&poly, x, y) <= halo {
-                        ring += 1;
-                    }
-                }
-            }
-            let total = (SS * SS) as f64;
-            let (b, r) = (body as f64 / total, ring as f64 / total);
-            let a = b + r;
-            let mix = |f: f32, h: f32| {
-                if a == 0.0 {
-                    0
-                } else {
-                    ((f as f64 * b + h as f64 * r) / a * 255.0).round() as u8
-                }
-            };
-            rgba.extend_from_slice(&[
-                mix(fill.r, rim.r),
-                mix(fill.g, rim.g),
-                mix(fill.b, rim.b),
-                (a * 255.0).round() as u8,
-            ]);
-        }
-    }
-
-    let mut png = Vec::new();
-    use image::ImageEncoder;
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(&rgba, SYMBOL_PX, SYMBOL_PX, image::ExtendedColorType::Rgba8)
-        .expect("encoding an in-memory PNG cannot fail");
-    png
-}
-
-fn inside(poly: &[(f64, f64)], x: f64, y: f64) -> bool {
-    let mut hit = false;
-    let mut j = poly.len() - 1;
-    for i in 0..poly.len() {
-        let ((xi, yi), (xj, yj)) = (poly[i], poly[j]);
-        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
-            hit = !hit;
-        }
-        j = i;
-    }
-    hit
-}
-
-fn edge_distance(poly: &[(f64, f64)], x: f64, y: f64) -> f64 {
-    let mut best = f64::INFINITY;
-    let mut j = poly.len() - 1;
-    for i in 0..poly.len() {
-        let ((ax, ay), (bx, by)) = (poly[j], poly[i]);
-        let (dx, dy) = (bx - ax, by - ay);
-        let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        let (cx, cy) = (ax + t * dx - x, ay + t * dy - y);
-        best = best.min((cx * cx + cy * cy).sqrt());
-        j = i;
-    }
-    best
+    crate::radar_symbols::raster(&[unit.to_vec()], size, fill, rim, rim_px)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::radar_symbols::SYMBOL_PX;
 
     #[test]
     fn heading_buckets_wrap() {
@@ -1393,6 +1333,9 @@ mod tests {
             assert_eq!(MapStyle::from_key(style.key()), style);
         }
         assert_eq!(MapStyle::from_key("nonsense"), MapStyle::Dark);
+        // Configs saved with the retired CARTO styles.
+        assert_eq!(MapStyle::from_key("carto-dark"), MapStyle::Dark);
+        assert_eq!(MapStyle::from_key("carto-voyager"), MapStyle::Standard);
     }
 
     fn aid(ident: &str, lat: f64, lon: f64) -> Navaid {

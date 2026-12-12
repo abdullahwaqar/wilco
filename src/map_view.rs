@@ -97,6 +97,7 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
             .size(16)
             .text_size(size::BODY)
             .style(style::toggle),
+        phase_toggle(state),
         vatsim_status(state),
     ]
     .spacing(12)
@@ -149,15 +150,24 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
     }
     if state.traffic.on {
         use crate::vatsim::Group;
-        for (group, label) in [
-            (Group::Ground, "Ground"),
-            (Group::Departing, "Departing"),
-            (Group::EnRoute, "En route"),
-            (Group::Arriving, "Arriving"),
-        ] {
-            legend = legend.push(key(traffic::group_colour(group), label.to_string()));
+        if state.traffic.phase_colours {
+            for (group, label) in [
+                (Group::Ground, "Ground"),
+                (Group::Departing, "Departing"),
+                (Group::EnRoute, "En route"),
+                (Group::Arriving, "Arriving"),
+            ] {
+                legend = legend.push(key(traffic::group_colour(group), label.to_string()));
+            }
+        } else {
+            legend = legend
+                .push(key(traffic::AIRBORNE_COLOUR, "Airborne".to_string()))
+                .push(key(traffic::GROUND_COLOUR, "Ground".to_string()));
         }
-        legend = legend.push(key(traffic::ATC_COLOUR, "ATC".to_string()));
+        legend = legend
+            .push(key(traffic::FIR_COLOUR, "FIR".to_string()))
+            .push(key(traffic::UPPER_COLOUR, "UIR/FSS".to_string()))
+            .push(key(traffic::APPROACH_COLOUR, "APP".to_string()));
     }
 
     let footer = row![
@@ -333,6 +343,23 @@ fn charts_row(state: &State) -> Option<Element<'_, Message>> {
     )
 }
 
+/// Aircraft by flight phase instead of air/ground, while the layer is on.
+fn phase_toggle(state: &State) -> Element<'_, Message> {
+    if !state.traffic.on {
+        return Space::new()
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .into();
+    }
+    checkbox(state.traffic.phase_colours)
+        .label("Phases")
+        .on_toggle(|on| Message::Map(Msg::PhaseColours(on)))
+        .size(16)
+        .text_size(size::BODY)
+        .style(style::toggle)
+        .into()
+}
+
 /// What the VATSIM layer is showing, or why it isn't.
 fn vatsim_status(state: &State) -> Element<'_, Message> {
     let layer = &state.traffic;
@@ -349,14 +376,25 @@ fn vatsim_status(state: &State) -> Element<'_, Message> {
     if layer.feed().is_none() {
         return caption("Loading VATSIM…", style::SUBTLE);
     }
-    let mut line = format!("{} pilots · {} airports with ATC", s.pilots, s.airports);
-    if s.unplaced > 0 && s.airports == 0 {
-        // Nothing could be placed: almost certainly no code database.
-        line.push_str(" · download codes in Code lookup to place ATC");
+    let mut line = format!(
+        "{} pilots · {} airports · {} sectors",
+        s.pilots, s.airports, s.areas
+    );
+    if layer.spy_loading {
+        line.push_str(" · loading sector boundaries…");
     }
     let mut out = row![caption(&line, style::SUBTLE)]
         .spacing(8)
         .align_y(Vertical::Center);
+    if let Some(e) = &layer.spy_error {
+        // Traffic still works without sectors; say why they're missing.
+        out = out.push(caption(e, style::RED));
+    } else if !layer.has_spy() && !layer.spy_loading && s.unplaced > 0 && s.airports == 0 {
+        out = out.push(caption(
+            "download codes in Code lookup to place ATC",
+            style::SUBTLE,
+        ));
+    }
     if s.area > 0 {
         out = out.push(
             button(

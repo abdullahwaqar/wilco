@@ -1,6 +1,7 @@
 //! The info panel beside the map: what you clicked on in the VATSIM layer.
 //! A pilot shows its flight, phase and progress; an airport its controllers,
-//! ATIS and the traffic leaving and arriving; "centre" every area position.
+//! ATIS and the traffic leaving and arriving; a sector who is working it;
+//! "centre" every area position.
 //!
 //! Type follows the rest of the app: Fira Sans throughout, labels at SMALL
 //! beside LABEL values like the Code lookup cards, sentence-case section
@@ -19,7 +20,7 @@ use iced::{Color, Element, Font, Length};
 use crate::app::Message;
 use crate::live_map::Msg;
 use crate::style::{self, size};
-use crate::traffic::{self, Layer, Selection, StaffedAirport, Status};
+use crate::traffic::{self, Area, Layer, Selection, StaffedAirport, Status};
 use crate::vatsim::{self, Controller, Pilot};
 
 const WIDTH: f32 = 340.0;
@@ -39,9 +40,13 @@ pub fn panel(layer: &Layer) -> Option<Element<'_, Message>> {
             Some(p) => pilot(layer, p),
             None => gone(callsign),
         },
-        Selection::Airport(prefix) => match layer.staffed(prefix) {
+        Selection::Airport(code) => match layer.staffed(code) {
             Some(a) => airport(layer, a),
-            None => gone(prefix),
+            None => gone(code),
+        },
+        Selection::Area(key) => match layer.area(key) {
+            Some(a) => area(a),
+            None => gone(key),
         },
         Selection::Centres => centres(layer),
     };
@@ -256,6 +261,31 @@ fn movement_list<'a>(list: &[(&'a Pilot, Status)], leaving: bool) -> Element<'a,
     rows.into()
 }
 
+/// A staffed FIR or approach area: who is working it.
+fn area(a: &Area) -> Element<'_, Message> {
+    let head = row![title(&a.code), badge(a.kind.label(), a.kind.colour())]
+        .spacing(10)
+        .align_y(Vertical::Center);
+    let mut stations = Column::new().spacing(14);
+    for c in &a.stations {
+        stations = stations.push(station(c));
+    }
+    let mut out = column![
+        header_with(head, a.name.clone()),
+        section("ATC online", stations)
+    ]
+    .spacing(18);
+    if let Some(code) = &a.airport {
+        out = out.push(
+            button(text(format!("Show {code}")).size(size::SMALL))
+                .style(style::secondary)
+                .padding(style::pad(5.0, 10.0))
+                .on_press(Message::Map(Msg::Select(Selection::Airport(code.clone())))),
+        );
+    }
+    out.push(zoom_button()).into()
+}
+
 fn centres(layer: &Layer) -> Element<'_, Message> {
     let list = layer.centres();
     let mut stations = Column::new().spacing(14);
@@ -263,13 +293,22 @@ fn centres(layer: &Layer) -> Element<'_, Message> {
         stations = stations.push(note("No centre positions online."));
     }
     for c in list {
-        stations = stations.push(station(c));
+        let mut entry = column![station(c)].spacing(6);
+        if let Some(a) = layer.area_of(&c.callsign) {
+            entry = entry.push(
+                button(text(format!("Show {} on the map", a.code)).size(size::SMALL))
+                    .style(style::ghost)
+                    .padding(style::pad(2.0, 0.0))
+                    .on_press(Message::Map(Msg::Select(Selection::Area(a.key.clone())))),
+            );
+        }
+        stations = stations.push(entry);
     }
     column![
         header_with(
             row![title("Centre & FSS")],
-            "Area controllers cover airspace rather than an airport, so they are \
-             listed here instead of drawn."
+            "Every area position online. Their sectors are shaded on the map: \
+             green for a FIR, purple for an upper area or flight service."
                 .to_string(),
         ),
         section("Online", stations),

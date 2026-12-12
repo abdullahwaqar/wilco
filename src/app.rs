@@ -497,6 +497,7 @@ impl Wilco {
                 config.map_route_fixes,
                 config.map_navaids,
                 config.map_vatsim,
+                config.map_phase_colours,
             ),
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
@@ -867,6 +868,7 @@ impl Wilco {
             map_route_fixes: self.live_map.show_fixes,
             map_navaids: self.live_map.show_navaids,
             map_vatsim: self.live_map.traffic.on,
+            map_phase_colours: self.live_map.traffic.phase_colours,
             graphics: self.graphics,
         }
     }
@@ -1781,7 +1783,11 @@ impl Wilco {
                 use crate::live_map::Msg;
                 let persist = matches!(
                     msg,
-                    Msg::Style(_) | Msg::ShowFixes(_) | Msg::ShowNavaids(_) | Msg::ShowVatsim(_)
+                    Msg::Style(_)
+                        | Msg::ShowFixes(_)
+                        | Msg::ShowNavaids(_)
+                        | Msg::ShowVatsim(_)
+                        | Msg::PhaseColours(_)
                 );
                 let wants_codes = matches!(msg, Msg::ShowVatsim(true));
                 let note = match &msg {
@@ -1790,6 +1796,11 @@ impl Wilco {
                         format!("Map: {} navaids loaded.", list.len()),
                     )),
                     Msg::NavaidsLoaded(Err(e)) => Some((LogKind::Bad, format!("Map: {e}"))),
+                    Msg::SpyLoaded(Ok(_)) => Some((
+                        LogKind::Data,
+                        "Map: VATSIM sector boundaries loaded.".to_string(),
+                    )),
+                    Msg::SpyLoaded(Err(e)) => Some((LogKind::Bad, format!("Map: {e}"))),
                     _ => None,
                 };
                 let mut tasks = vec![self.live_map.update(msg).map(Message::Map)];

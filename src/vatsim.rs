@@ -16,8 +16,9 @@ const DATA_URL: &str = "https://data.vatsim.net/v3/vatsim-data.json";
 
 /// How often to refresh while the layer is on: the feed's own update rate.
 pub const REFRESH: Duration = Duration::from_secs(15);
-/// How often aircraft are moved along between refreshes.
-pub const TICK: Duration = Duration::from_secs(1);
+/// How often aircraft are moved along between refreshes: often enough to
+/// glide rather than step.
+pub const TICK: Duration = Duration::from_millis(100);
 
 /// Never dead-reckon further than this past a pilot's last report, so a
 /// stalled feed doesn't send aircraft off across the map.
@@ -41,6 +42,8 @@ pub struct Pilot {
     pub updated: Option<DateTime<Utc>>,
     /// From the filed plan; empty without one.
     pub aircraft: String,
+    /// ICAO wake category from the filed equipment: L, M, H or J.
+    pub wake: Option<char>,
     pub departure: String,
     pub arrival: String,
     pub alternate: String,
@@ -75,6 +78,27 @@ impl Pilot {
             or_dash(&self.departure),
             or_dash(&self.arrival)
         ))
+    }
+
+    /// Where the aircraft should be by `now` and its heading then, flown on
+    /// from its last report at its ground speed, turning at `turn_dps`
+    /// degrees a second (positive right) for at most [`TURN_FOR_S`].
+    pub fn pose_at(&self, now: DateTime<Utc>, turn_dps: f64) -> ((f64, f64), f64) {
+        if self.ground_speed < 5 {
+            return ((self.lat, self.lon), self.heading);
+        }
+        let seconds = self
+            .updated
+            .map(|t| (now - t).num_milliseconds() as f64 / 1000.0)
+            .unwrap_or(0.0)
+            .clamp(0.0, MAX_EXTRAPOLATE_S);
+        fly(
+            (self.lat, self.lon),
+            self.heading,
+            self.ground_speed as f64,
+            turn_dps,
+            seconds,
+        )
     }
 
     /// Where the aircraft should be by `now`, flown on from its last report
@@ -367,6 +391,41 @@ pub fn destination(from: (f64, f64), bearing: f64, nm: f64) -> (f64, f64) {
     (la2.to_degrees(), normalise_lon(lo2.to_degrees()))
 }
 
+/// A turn seen between two reports is assumed to go on this long at most;
+/// most turns are over by then and the aircraft rolls out.
+pub const TURN_FOR_S: f64 = 20.0;
+
+/// Flies from `from` on `heading` at `speed_kt` for `seconds`, turning at
+/// `turn_dps` degrees a second for the first [`TURN_FOR_S`] of them and
+/// straight after. Returns the position and the heading there.
+pub fn fly(
+    from: (f64, f64),
+    heading: f64,
+    speed_kt: f64,
+    turn_dps: f64,
+    seconds: f64,
+) -> ((f64, f64), f64) {
+    let speed = speed_kt / 3600.0; // NM a second
+    let turning = seconds.min(TURN_FOR_S);
+    let (mut at, mut hdg) = (from, heading);
+    if turn_dps.abs() > 0.05 && turning > 0.0 {
+        // A constant-rate turn is an arc: integrate the velocity in closed form.
+        let w = turn_dps.to_radians();
+        let (h0, h1) = (hdg.to_radians(), (hdg + turn_dps * turning).to_radians());
+        let east = speed / w * (h0.cos() - h1.cos());
+        let north = speed / w * (h1.sin() - h0.sin());
+        at = destination(at, east.atan2(north).to_degrees(), east.hypot(north));
+        hdg += turn_dps * turning;
+    } else {
+        at = destination(at, hdg, speed * turning);
+    }
+    let straight = seconds - turning;
+    if straight > 0.0 {
+        at = destination(at, hdg, speed * straight);
+    }
+    (at, hdg.rem_euclid(360.0))
+}
+
 /// `steps + 1` points along the great circle from `a` to `b`.
 pub fn great_circle(a: (f64, f64), b: (f64, f64), steps: usize) -> Vec<(f64, f64)> {
     let to_vec = |(la, lo): (f64, f64)| {
@@ -441,6 +500,9 @@ struct FeedPlan {
     flight_rules: Option<String>,
     #[serde(default)]
     aircraft_short: Option<String>,
+    /// ICAO form, e.g. `B738/M-SDE2FGIRWY/LB1`.
+    #[serde(default)]
+    aircraft: Option<String>,
     #[serde(default)]
     departure: Option<String>,
     #[serde(default)]
@@ -496,6 +558,13 @@ pub async fn fetch() -> Result<Arc<Traffic>, String> {
         .map(Arc::new)
 }
 
+/// The wake category after the type in an ICAO equipment string.
+fn wake(equipment: &str) -> Option<char> {
+    let after = equipment.split('/').nth(1)?.trim_start();
+    let c = after.chars().next()?.to_ascii_uppercase();
+    matches!(c, 'L' | 'M' | 'H' | 'J').then_some(c)
+}
+
 fn time(s: Option<String>) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s?.trim())
         .ok()
@@ -523,6 +592,7 @@ fn parse(body: &[u8]) -> Result<Traffic, String> {
                 squawk: plain(p.transponder),
                 logon: time(p.logon_time),
                 updated: time(p.last_updated),
+                wake: plan.aircraft.as_deref().and_then(wake),
                 aircraft: code(plan.aircraft_short),
                 departure: code(plan.departure),
                 arrival: code(plan.arrival),
@@ -596,7 +666,7 @@ mod tests {
             {"cid": 1, "name": "A Pilot", "callsign": "BAW123", "latitude": 51.47, "longitude": -0.45,
              "altitude": 35012, "groundspeed": 452, "heading": 270, "transponder": "2200",
              "last_updated": "2026-12-09T11:59:55.1234567Z",
-             "flight_plan": {"aircraft_short": "a35k", "departure": "EGLL", "arrival": "KJFK",
+             "flight_plan": {"aircraft_short": "a35k", "aircraft": "A35K/H-SDE3FGHIJ2J3J5M1RWXY/LB1D1", "departure": "EGLL", "arrival": "KJFK",
                              "flight_rules": "I", "altitude": "37000", "route": "CPT UL9 STU"}},
             {"callsign": "N123AB", "latitude": 40.0, "longitude": -74.0,
              "altitude": 2500, "groundspeed": 110, "heading": 90, "flight_plan": null}
@@ -617,6 +687,8 @@ mod tests {
         let t = parse(SAMPLE.as_bytes()).unwrap();
         assert_eq!(t.pilots.len(), 2);
         assert_eq!(t.pilots[0].aircraft, "A35K");
+        assert_eq!(t.pilots[0].wake, Some('H'));
+        assert_eq!(t.pilots[1].wake, None);
         assert_eq!(t.pilots[0].route, "CPT UL9 STU");
         assert!(t.pilots[0].updated.is_some());
         assert_eq!(
@@ -697,6 +769,31 @@ mod tests {
         let much_later = p.updated.unwrap() + chrono::Duration::seconds(3600);
         let capped = distance_nm((p.lat, p.lon), p.position_at(much_later));
         assert!(capped < 8.0, "{capped}");
+    }
+
+    #[test]
+    fn flies_turns_as_arcs() {
+        // Straight: 360 kt for 10 s is 1 NM.
+        let (at, hdg) = fly((50.0, 0.0), 90.0, 360.0, 0.0, 10.0);
+        assert!((distance_nm((50.0, 0.0), at) - 1.0).abs() < 1e-3);
+        assert_eq!(hdg, 90.0);
+        // A standard-rate (3°/s) half turn at 180 kt takes 60 s; only 20 s
+        // of it are flown as a turn, then straight on the new heading.
+        let (_, hdg) = fly((50.0, 0.0), 0.0, 180.0, 3.0, 60.0);
+        assert!((hdg - 60.0).abs() < 1e-9);
+        // A full 20 s at 9°/s is a half circle: back level, 2r across.
+        let (at, hdg) = fly((0.0, 0.0), 0.0, 360.0, 9.0, 20.0);
+        assert!((hdg - 180.0).abs() < 1e-9);
+        let r = 0.1 / 9f64.to_radians(); // NM a second / rad a second
+        assert!(at.0.abs() * 60.0 < 0.01, "{at:?}");
+        assert!(
+            (at.1 * 60.0 - 2.0 * r).abs() < 0.01,
+            "{at:?} vs {}",
+            2.0 * r
+        );
+        // Turning left wraps the heading.
+        let (_, hdg) = fly((0.0, 0.0), 10.0, 200.0, -2.0, 10.0);
+        assert!((hdg - 350.0).abs() < 1e-9);
     }
 
     /// `VATSIM_SAMPLE=/path/to/vatsim-data.json cargo test -- --ignored`

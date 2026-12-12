@@ -128,6 +128,9 @@ pub struct Config {
     pub map_navaids: bool,
     #[serde(default)]
     pub map_vatsim: bool,
+    /// VATSIM aircraft coloured by flight phase rather than air or ground.
+    #[serde(default)]
+    pub map_phase_colours: bool,
     #[serde(default, deserialize_with = "loose_graphics")]
     pub graphics: Graphics,
 }
@@ -159,6 +162,7 @@ impl Default for Config {
             map_route_fixes: true,
             map_navaids: false,
             map_vatsim: false,
+            map_phase_colours: false,
             graphics: Graphics::default(),
         }
     }

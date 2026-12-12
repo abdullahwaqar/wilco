@@ -2939,7 +2939,7 @@ dependencies = [
 [[package]]
 name = "map_iced"
 version = "0.3.0"
-source = "git+https://github.com/abdullahwaqar/map_iced?rev=4abf92c158342d89605b8288cc2583e72bd30b7d#4abf92c158342d89605b8288cc2583e72bd30b7d"
+source = "git+https://github.com/abdullahwaqar/map_iced?rev=f7937745e76c93b3fd543dcdbf6e53734740daa3#f7937745e76c93b3fd543dcdbf6e53734740daa3"
 dependencies = [
  "bytes",
  "dirs 7.0.0",
@@ -6072,7 +6072,7 @@ dependencies = [
 
 [[package]]
 name = "wilco"
-version = "1.5.3"
+version = "1.6.0"
 dependencies = [
  "chrono",
  "csv",
