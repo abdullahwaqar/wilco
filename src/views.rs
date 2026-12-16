@@ -194,7 +194,6 @@ fn workspace(app: &Wilco) -> Element<'_, Message> {
                 crate::lookup_view::tab(&app.lookup).map(Message::Lookup)
             }
         },
-        Page::Directories => directories_page(app),
         Page::Settings => settings_page(app),
         Page::Help => help_page(),
         Page::License => license_page(),
@@ -496,7 +495,7 @@ fn flightplans(app: &Wilco) -> Element<'_, Message> {
         ))
         .style(style::secondary)
         .padding(style::pad(8.0, 12.0))
-        .on_press(Message::Page(Page::Directories)),
+        .on_press(Message::Page(Page::Settings)),
         button(btn_label(
             Icon::Save,
             "Save settings",
@@ -2196,27 +2195,9 @@ fn route_detail<'a>(label: &'static str, value: &'a str) -> Element<'a, Message>
     .into()
 }
 
-fn directories_page(app: &Wilco) -> Element<'_, Message> {
-    let head = row![
-        button(text("Back").size(size::BODY).wrapping(Wrapping::None))
-            .style(style::ghost)
-            .padding(style::pad(4.0, 8.0))
-            .on_press(Message::Page(Page::Main)),
-        text("Target directories").size(size::HEADING),
-        Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
-        button(btn_label(
-            Icon::Save,
-            "Save settings",
-            style::MUTED,
-            size::BODY
-        ))
-        .style(style::secondary)
-        .padding(style::pad(8.0, 12.0))
-        .on_press(Message::Save),
-    ]
-    .spacing(12)
-    .align_y(Vertical::Center);
-
+/// The X-Plane folder: where AIRAC data, standard target directories and
+/// airport layouts are found.
+fn xplane_settings(app: &Wilco) -> Element<'_, Message> {
     let root = row![
         text("X-Plane root")
             .size(size::BODY)
@@ -2235,6 +2216,23 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
     .spacing(10)
     .align_y(Vertical::Center);
 
+    let folder = crate::paths::expand(&app.xplane_root);
+    let status = if app.xplane_root.trim().is_empty() {
+        text("Not set. AIRAC installs, standard target directories and airport layouts need it.")
+            .color(style::AMBER)
+    } else if folder.join("Resources").is_dir() {
+        text("X-Plane found. Used for AIRAC data, standard target directories and airport layouts on the map.")
+            .color(style::SUBTLE)
+    } else {
+        text("No X-Plane installation in this folder. Pick the one that holds Resources and Custom Scenery.")
+            .color(style::RED)
+    };
+
+    column![root, status.size(size::CAPTION)].spacing(8).into()
+}
+
+/// Where each flightplan format is written.
+fn directory_settings(app: &Wilco) -> Element<'_, Message> {
     let mut rows = Column::new().spacing(2);
     for (index, spec) in FORMATS.iter().enumerate() {
         let key = spec.key;
@@ -2292,28 +2290,15 @@ fn directories_page(app: &Wilco) -> Element<'_, Message> {
     }
 
     column![
-        head,
-        panel("x-plane installation", root.into()),
-        panel(
-            "per format",
-            column![
-                scrollable(rows)
-                    .height(Length::Fill)
-                    .direction(style::gutter())
-                    .style(style::scroller),
-                text(
-                    "Standard resolves to X-Plane's own folders under the root above. \
-                     TDS has no standard folder, so set that one by hand."
-                )
-                .size(size::CAPTION)
-                .color(style::SUBTLE),
-            ]
-            .spacing(8)
-            .into()
-        ),
+        rows,
+        text(
+            "Standard resolves to X-Plane's own folders under the X-Plane root. \
+             TDS has no standard folder, so set that one by hand."
+        )
+        .size(size::CAPTION)
+        .color(style::SUBTLE),
     ]
-    .spacing(14)
-    .height(Length::Fill)
+    .spacing(8)
     .into()
 }
 
@@ -2376,12 +2361,24 @@ fn settings_page(app: &Wilco) -> Element<'_, Message> {
         .color(style::AMBER)
     };
 
+    let sections = column![
+        panel("X-Plane installation", xplane_settings(app)),
+        panel("target directories", directory_settings(app)),
+        panel("graphics", column![options, status].spacing(10).into()),
+    ]
+    .spacing(14);
+
     column![
         page_head("Settings"),
-        panel("graphics", column![options, status].spacing(10).into()),
-        Space::new().width(Length::Fill).height(Length::Fill),
+        text("Changes are saved as you make them.")
+            .size(size::CAPTION)
+            .color(style::SUBTLE),
+        scrollable(sections)
+            .height(Length::Fill)
+            .direction(style::gutter())
+            .style(style::scroller),
     ]
-    .spacing(14)
+    .spacing(10)
     .height(Length::Fill)
     .into()
 }

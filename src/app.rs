@@ -59,7 +59,6 @@ impl Utility {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Main,
-    Directories,
     Settings,
     Help,
     License,
@@ -498,6 +497,7 @@ impl Wilco {
                 config.map_navaids,
                 config.map_vatsim,
                 config.map_phase_colours,
+                config.map_airports,
             ),
             charts: crate::charts::State::new(
                 config.chartfox_client_id.clone(),
@@ -508,6 +508,8 @@ impl Wilco {
         };
 
         app.flight = app.card_from_stored();
+        // Nothing is read until the map is first shown.
+        let _ = app.live_map.set_xplane_root(&app.xplane_root);
         #[allow(unused_mut)]
         let mut tasks_pending: Vec<Task<Message>> = Vec::new();
 
@@ -524,6 +526,11 @@ impl Wilco {
             app.tab = Tab::Map;
             app.live_map.demo();
             tasks_pending.push(app.live_map.shown().map(Message::Map));
+        }
+        // WILCO_START_TAB=settings opens the Settings page.
+        #[cfg(debug_assertions)]
+        if std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "settings") {
+            app.page = Page::Settings;
         }
         #[cfg(debug_assertions)]
         if std::env::var("WILCO_START_TAB").is_ok_and(|t| t == "plan") {
@@ -649,7 +656,13 @@ impl Wilco {
         } else {
             Subscription::none()
         };
-        Subscription::batch([poll, position, watch, vatsim, atis])
+        let airports = if self.tab == Tab::Map && self.live_map.wants_airports() {
+            iced::time::every(crate::airport_map::TICK)
+                .map(|_| Message::Map(crate::live_map::Msg::AirportTick))
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([poll, position, watch, vatsim, atis, airports])
     }
 
     /// Quick picks for the Charts tab: the loaded briefing's airports, or
@@ -869,6 +882,7 @@ impl Wilco {
             map_navaids: self.live_map.show_navaids,
             map_vatsim: self.live_map.traffic.on,
             map_phase_colours: self.live_map.traffic.phase_colours,
+            map_airports: self.live_map.airports.on,
             graphics: self.graphics,
         }
     }
@@ -1158,7 +1172,13 @@ impl Wilco {
             }
             Message::XplaneRoot(value) => {
                 self.xplane_root = value;
-                Task::perform(scan_airac(self.scan_request()), Message::AiracScanned)
+                Task::batch([
+                    self.save_quietly(),
+                    Task::perform(scan_airac(self.scan_request()), Message::AiracScanned),
+                    self.live_map
+                        .set_xplane_root(&self.xplane_root)
+                        .map(Message::Map),
+                ])
             }
             Message::PickXplaneRoot => Task::perform(
                 pick_folder("Select X-Plane root folder".into()),
@@ -1166,7 +1186,13 @@ impl Wilco {
             ),
             Message::XplaneRootPicked(Some(path)) => {
                 self.xplane_root = path;
-                Task::perform(scan_airac(self.scan_request()), Message::AiracScanned)
+                Task::batch([
+                    self.save_quietly(),
+                    Task::perform(scan_airac(self.scan_request()), Message::AiracScanned),
+                    self.live_map
+                        .set_xplane_root(&self.xplane_root)
+                        .map(Message::Map),
+                ])
             }
             Message::XplaneRootPicked(None) => Task::none(),
 
@@ -1182,11 +1208,11 @@ impl Wilco {
                 {
                     self.use_standard.insert(key, value);
                 }
-                Task::none()
+                self.save_quietly()
             }
             Message::DirEdited(key, value) => {
                 self.manual_dirs.insert(key, value);
-                Task::none()
+                self.save_quietly()
             }
             Message::PickDir(key) => {
                 let for_message = key.clone();
@@ -1198,7 +1224,7 @@ impl Wilco {
             Message::DirPicked(key, Some(path)) => {
                 self.use_standard.insert(key.clone(), false);
                 self.manual_dirs.insert(key, path);
-                Task::none()
+                self.save_quietly()
             }
             Message::DirPicked(_, None) => Task::none(),
 
@@ -1788,6 +1814,7 @@ impl Wilco {
                         | Msg::ShowNavaids(_)
                         | Msg::ShowVatsim(_)
                         | Msg::PhaseColours(_)
+                        | Msg::ShowAirports(_)
                 );
                 let wants_codes = matches!(msg, Msg::ShowVatsim(true));
                 let note = match &msg {
@@ -1801,6 +1828,11 @@ impl Wilco {
                         "Map: VATSIM sector boundaries loaded.".to_string(),
                     )),
                     Msg::SpyLoaded(Err(e)) => Some((LogKind::Bad, format!("Map: {e}"))),
+                    Msg::AirportIndex(Ok(index)) => Some((
+                        LogKind::Data,
+                        format!("Map: {} X-Plane airport layouts indexed.", index.len()),
+                    )),
+                    Msg::AirportIndex(Err(e)) => Some((LogKind::Bad, format!("Map: {e}"))),
                     _ => None,
                 };
                 let mut tasks = vec![self.live_map.update(msg).map(Message::Map)];

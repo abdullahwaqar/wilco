@@ -170,6 +170,7 @@ A moving map of your flight: your X-Plane aircraft on a world map, the track you
   - **Click an airport badge** for each controller's frequency, name and rating, the controller info or ATIS text, and the departures and arrivals there. Click a flight in those lists to jump to it.
   - **Centre** next to the counts lists the area controllers online.
   - Traffic refreshes every 15 seconds (as often as VATSIM updates it), and aircraft keep moving along their heading in between. It only runs while the Map tab is open. Airports and flight phases need the [Code lookup](#code-lookup) database, so download that once. Data is from the public [VATSIM data feed](https://data.vatsim.net/v3/vatsim-data.json).
+- **Airport layouts** draws the ground layout of every airport in view once you zoom in: pavement, runways, taxiway centrelines, hold-short lines and gates, with taxiway, runway and gate names appearing as you get closer. It's read straight from your X-Plane install, so it matches the sim, including add-on airports in Custom Scenery. Set your X-Plane folder in Settings. On the ground, **Aircraft** zooms right in so the taxiways are readable. Taxiway names come from X-Plane's ground routing data, which smaller airports often don't have.
 - **Style** switches the map between Dark, Light, Voyager, Topographic and Standard OpenStreetMap.
 - **Chart overlays**: open a georeferenced chart in Charts (an airport, taxi or approach chart) and press **On map**. The chart is laid over the map in place, with its paper made see-through and its ink lightened on dark styles. Up to four charts can be shown at once. Click a chart's name on the Map tab to zoom to it, × to remove it, and use the slider to set how see-through they are.
 
@@ -227,7 +228,7 @@ Airport and runway data comes from [OurAirports](https://ourairports.com) (publi
 
 ## Where do the files actually go?
 
-Most formats go straight into X-Plane's own standard folders once you've set your **X-Plane root path** in wilco. Just do this once and forget about it.
+Most formats go straight into X-Plane's own standard folders once you've set your **X-Plane root path** in **Settings** (bottom left), where each format's target directory lives too. **Target directories** on the Flightplans tab opens the same page. Changes save as you make them. Just do this once and forget about it.
 
 The one exception: **TDS/GTNXi** doesn't have a standard install location, so that one needs its target folder set manually the first time.
 

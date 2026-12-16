@@ -28,6 +28,8 @@ use map_iced::gui_system::tile_cache_construction::{
 };
 use map_iced::gui_system::LatitudeLongitude;
 
+use crate::airport_layout::{Index, Layout};
+use crate::airport_map::{self, Drawn};
 use crate::chart_overlay::{self, Corners};
 use crate::lookup;
 use crate::navaids::{self, Navaid};
@@ -59,6 +61,17 @@ const HEADING_STEP: f64 = 5.0;
 
 /// Radius shown around the aircraft when centring on it.
 const AROUND_AIRCRAFT_M: f64 = 15_000.0;
+/// ...or on the ground, close enough to read the taxiways.
+const AROUND_AIRCRAFT_GROUND_M: f64 = 1_200.0;
+
+/// Radius to show around the aircraft when centring on it.
+fn around_aircraft(fix: Fix) -> f64 {
+    if fix.on_ground {
+        AROUND_AIRCRAFT_GROUND_M
+    } else {
+        AROUND_AIRCRAFT_M
+    }
+}
 
 /// While following, the view stays put until the aircraft comes within this
 /// share of the view's width or height of an edge...
@@ -278,6 +291,13 @@ pub enum Msg {
     CloseInfo,
     /// Fly the map to what the info panel shows.
     FocusSelection,
+    ShowAirports(bool),
+    AirportIndex(Result<Arc<Index>, String>),
+    AirportLoaded(String, Result<Arc<Layout>, String>),
+    /// An airport layout drawn at a detail level for a dark or light map.
+    AirportDrawn(String, i32, bool, Option<Drawn>),
+    /// Time to check which airports are in view.
+    AirportTick,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -330,6 +350,7 @@ pub struct State {
     pub chart_opacity: f32,
 
     pub traffic: Layer,
+    pub airports: airport_map::Layer,
 }
 
 impl State {
@@ -339,6 +360,7 @@ impl State {
         show_navaids: bool,
         show_vatsim: bool,
         phase_colours: bool,
+        show_airports: bool,
     ) -> Self {
         Self {
             map: None,
@@ -370,6 +392,7 @@ impl State {
             charts: Vec::new(),
             chart_opacity: CHART_OPACITY,
             traffic: Layer::new(show_vatsim, phase_colours),
+            airports: airport_map::Layer::new(show_airports),
         }
     }
 
@@ -393,7 +416,39 @@ impl State {
         if self.map.is_some() || self.error.is_some() {
             return vatsim;
         }
-        Task::batch([self.boot(), self.ensure_navaids(), vatsim])
+        Task::batch([
+            self.boot(),
+            self.ensure_navaids(),
+            self.airports.ensure_index(),
+            vatsim,
+        ])
+    }
+
+    /// The X-Plane folder, where airport layouts are read from.
+    pub fn set_xplane_root(&mut self, root: &str) -> Task<Msg> {
+        self.airports.set_root(self.map.as_mut(), root);
+        self.sync_overlays();
+        if self.map.is_some() {
+            self.airports.ensure_index()
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Whether the airport layer should check the view on a timer.
+    pub fn wants_airports(&self) -> bool {
+        self.airports.on && self.map.is_some()
+    }
+
+    fn sync_airports(&mut self) -> Task<Msg> {
+        let Some(map) = self.map.as_mut() else {
+            return Task::none();
+        };
+        let (changed, task) = self.airports.sync(map, self.widget, self.style);
+        if changed {
+            self.sync_overlays();
+        }
+        task
     }
 
     /// Whether the VATSIM feed should be polled right now.
@@ -453,12 +508,13 @@ impl State {
                 self.navaid_keys.clear();
                 self.navaid_anchor = None;
                 self.traffic.forget_keys();
+                self.airports.forget_keys();
 
                 self.sync_route();
                 self.sync_track();
                 self.sync_fixes();
                 self.sync_navaids(true);
-                self.sync_charts();
+                self.sync_overlays();
                 self.sync_traffic();
                 if let Some(fix) = self.fix {
                     self.place_aircraft(fix);
@@ -467,7 +523,7 @@ impl State {
                     Some(fix) => {
                         let at = LatitudeLongitude::new(fix.lat, fix.lon);
                         if let Some(map) = self.map.as_mut() {
-                            map.jump_to(self.widget, FocusTarget::around(at, AROUND_AIRCRAFT_M));
+                            map.jump_to(self.widget, FocusTarget::around(at, around_aircraft(fix)));
                         }
                     }
                     None => match self.charts.last().map(|c| c.id.clone()) {
@@ -552,12 +608,12 @@ impl State {
             } => {
                 if let Some(chart) = self.charts.iter_mut().find(|c| c.id == id) {
                     chart.shown = Some((dark, prepared));
-                    self.sync_charts();
+                    self.sync_overlays();
                 }
             }
             Msg::RemoveChart(id) => {
                 self.charts.retain(|c| c.id != id);
-                self.sync_charts();
+                self.sync_overlays();
             }
             Msg::FocusChart(id) => {
                 // Looking at a chart means not being dragged back to the aircraft.
@@ -566,7 +622,7 @@ impl State {
             }
             Msg::ChartOpacity(opacity) => {
                 self.chart_opacity = opacity.clamp(0.1, 1.0);
-                self.sync_charts();
+                self.sync_overlays();
             }
             Msg::ShowVatsim(on) => {
                 self.traffic.on = on;
@@ -615,6 +671,28 @@ impl State {
                     }
                 }
             }
+            Msg::ShowAirports(on) => {
+                self.airports.on = on;
+                self.airports.error = None;
+                let task = self.airports.ensure_index();
+                return Task::batch([task, self.sync_airports()]);
+            }
+            Msg::AirportIndex(result) => {
+                self.airports.index_loaded(result);
+                return self.sync_airports();
+            }
+            Msg::AirportLoaded(ident, result) => {
+                self.airports.layout_loaded(ident, result);
+                return self.sync_airports();
+            }
+            Msg::AirportDrawn(ident, level, dark, drawn) => {
+                // A bitmap for the style the map has left is no use.
+                if dark == self.style.is_dark() {
+                    self.airports.drawn(&ident, level, dark, drawn);
+                    self.sync_overlays();
+                }
+            }
+            Msg::AirportTick => return self.sync_airports(),
             Msg::NavaidsLoaded(result) => {
                 self.navaids_loading = false;
                 match result {
@@ -662,7 +740,7 @@ impl State {
         if self.fix.is_none() || !self.follow {
             self.focus_chart(&id, false);
         }
-        self.sync_charts();
+        self.sync_overlays();
         self.prepare_charts()
     }
 
@@ -705,24 +783,23 @@ impl State {
 
     /// Hands the prepared charts to the map. A chart still being prepared
     /// for a new style keeps showing its old version meanwhile.
-    fn sync_charts(&mut self) {
+    /// Airport layouts underneath, charts on top of them.
+    fn sync_overlays(&mut self) {
         let Some(map) = self.map.as_mut() else {
             return;
         };
         let at = |(lat, lon): (f64, f64)| LatitudeLongitude::new(lat, lon);
-        let overlays = self
-            .charts
-            .iter()
-            .filter_map(|c| {
-                let (_, chart) = c.shown.as_ref()?;
-                Some(ImageOverlay {
-                    handle: chart.handle.clone(),
-                    north_west: at(chart.north_west),
-                    south_east: at(chart.south_east),
-                    opacity: self.chart_opacity,
-                })
+        let mut overlays = self.airports.overlays();
+        let charts = self.charts.iter().filter_map(|c| {
+            let (_, chart) = c.shown.as_ref()?;
+            Some(ImageOverlay {
+                handle: chart.handle.clone(),
+                north_west: at(chart.north_west),
+                south_east: at(chart.south_east),
+                opacity: self.chart_opacity,
             })
-            .collect();
+        });
+        overlays.extend(charts);
         map.set_image_overlays(overlays);
     }
 
@@ -781,6 +858,22 @@ impl State {
                 heading: 90.0,
                 ground_speed: 310.0,
                 on_ground: false,
+            });
+        }
+        // WILCO_DEMO_AT="lat,lon" parks the aircraft there instead, e.g. on
+        // an apron for airport layout work.
+        let parked = std::env::var("WILCO_DEMO_AT").ok().and_then(|v| {
+            let (lat, lon) = v.split_once(',')?;
+            Some((lat.trim().parse().ok()?, lon.trim().parse().ok()?))
+        });
+        if let Some((lat, lon)) = parked {
+            self.track.clear();
+            self.on_fix(Fix {
+                lat,
+                lon,
+                heading: 270.0,
+                ground_speed: 0.0,
+                on_ground: true,
             });
         }
     }
@@ -855,7 +948,7 @@ impl State {
         };
         let at = LatitudeLongitude::new(fix.lat, fix.lon);
         if zoom {
-            map.animate_to(self.widget, FocusTarget::around(at, AROUND_AIRCRAFT_M));
+            map.animate_to(self.widget, FocusTarget::around(at, around_aircraft(fix)));
         } else {
             // A bare position keeps whatever zoom the user picked.
             map.jump_to(self.widget, at);

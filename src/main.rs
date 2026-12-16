@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod airac;
+mod airport_layout;
+mod airport_map;
 mod annotate;
 mod app;
 mod atis;
