@@ -131,6 +131,9 @@ pub struct Config {
     /// VATSIM aircraft coloured by flight phase rather than air or ground.
     #[serde(default)]
     pub map_phase_colours: bool,
+    /// Airport ground layouts from X-Plane's apt.dat.
+    #[serde(default = "default_true")]
+    pub map_airports: bool,
     #[serde(default, deserialize_with = "loose_graphics")]
     pub graphics: Graphics,
 }
@@ -163,6 +166,7 @@ impl Default for Config {
             map_navaids: false,
             map_vatsim: false,
             map_phase_colours: false,
+            map_airports: true,
             graphics: Graphics::default(),
         }
     }
@@ -342,6 +346,12 @@ pub fn save(config: &Config) -> Result<PathBuf, String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     let json = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
-    std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Settings save as they are typed, so saves can overlap: one at a time,
+    // and each replaces the file whole, so it is never left half written.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = path.with_extension("json.part");
+    std::fs::write(&tmp, json).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(path)
 }

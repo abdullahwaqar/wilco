@@ -99,6 +99,13 @@ pub fn tab<'a>(state: &'a State, feed: &'a charts::State) -> Element<'a, Message
             .style(style::toggle),
         phase_toggle(state),
         vatsim_status(state),
+        checkbox(state.airports.on)
+            .label("Airport layouts")
+            .on_toggle(|on| Message::Map(Msg::ShowAirports(on)))
+            .size(16)
+            .text_size(size::BODY)
+            .style(style::toggle),
+        airport_status(state),
     ]
     .spacing(12)
     .align_y(Vertical::Center);
@@ -248,6 +255,28 @@ fn key(colour: Color, label: String) -> Element<'static, Message> {
     .spacing(6)
     .align_y(Vertical::Center)
     .into()
+}
+
+fn airport_status<'a>(state: &'a State) -> Element<'a, Message> {
+    let layer = &state.airports;
+    if !layer.on {
+        return Space::new()
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .into();
+    }
+    if let Some(e) = &layer.error {
+        return caption(e, style::RED);
+    }
+    if layer.loading {
+        return caption("Reading X-Plane airports…", style::SUBTLE);
+    }
+    let shown: Vec<&str> = layer.shown().collect();
+    if shown.is_empty() {
+        caption("Zoom in on an airport", style::SUBTLE)
+    } else {
+        caption(&shown.join(" · "), style::SUBTLE)
+    }
 }
 
 fn lamp(colour: Color) -> Element<'static, Message> {
